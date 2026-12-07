@@ -20,7 +20,7 @@ jobs:
       - run: python -m pytest
         env:
           APP_ENV: test
-          DATABASE_URL: sqlite+pysqlite:///:memory:
+          DATABASE_URL: 'sqlite+pysqlite:///:memory:'
           OPENAI_API_KEY: ''
   frontend:
     runs-on: ubuntu-latest
