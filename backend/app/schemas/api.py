@@ -249,20 +249,6 @@ class WrongNoteOut(BaseModel):
     last_wrong_at: datetime
 
 
-class AIConceptSummaryResultOut(BaseModel):
-    generated_at: datetime
-    summary: dict[str, Any]
-
-
-class AIConceptSummaryStatusOut(BaseModel):
-    certification_code: str
-    certification_name: str
-    answer_count: int
-    minimum_answer_count: int = 10
-    can_generate: bool
-    result: AIConceptSummaryResultOut | None = None
-
-
 class ReportCreate(BaseModel):
     report_type: Literal["wrong_answer", "missing_content", "translation_error", "language_mismatch", "wrong_answer_count", "missing_asset", "wrong_explanation", "duplicate", "other"]
     description: str = Field(min_length=1, max_length=4000)

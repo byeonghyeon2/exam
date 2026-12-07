@@ -21,8 +21,6 @@ from app.db.base import utcnow
 from app.db.session import get_db
 from app.importers.jsonl import import_jsonl
 from app.models.entities import (
-    AIConceptSummary,
-    AIUsageLog,
     AppSetting,
     Certification,
     Domain,
@@ -31,7 +29,6 @@ from app.models.entities import (
     MockExamQuestion,
     Question,
     QuestionAnswerVersion,
-    QuestionChoice,
     QuestionExplanation,
     QuestionReport,
     QuestionReviewAudit,
@@ -597,130 +594,6 @@ def wrong_notes(db: Db, user: CurrentUser, status_filter: str | None = Query(Non
         status=note.status,
         last_wrong_at=note.last_wrong_at,
     ) for note, question in db.execute(stmt)]
-
-
-def concept_summary_status(db: Session, user_id: int, certification: Certification) -> AIConceptSummaryStatusOut:
-    saved = db.scalar(select(AIConceptSummary).where(
-        AIConceptSummary.user_id == user_id,
-        AIConceptSummary.certification_id == certification.id,
-    ))
-    answer_count = db.scalar(select(func.count()).select_from(StudyAttempt)
-        .join(StudySessionRecord, StudySessionRecord.session_id == StudyAttempt.session_id)
-        .where(
-            StudyAttempt.user_id == user_id,
-            StudySessionRecord.certification_id == certification.id,
-            StudySessionRecord.status == "completed",
-        )) or 0
-    result = None if saved is None else AIConceptSummaryResultOut(
-        generated_at=saved.generated_at,
-        summary=saved.summary_json,
-    )
-    return AIConceptSummaryStatusOut(
-        certification_code=certification.certification_code,
-        certification_name=certification.name_ko or certification.name_en,
-        answer_count=answer_count,
-        can_generate=answer_count >= 10,
-        result=result,
-    )
-
-
-def concept_summary_payload(db: Session, user_id: int, certification: Certification) -> tuple[dict[str, Any], int]:
-    session_query = select(StudySessionRecord).where(
-        StudySessionRecord.user_id == user_id,
-        StudySessionRecord.certification_id == certification.id,
-        StudySessionRecord.status == "completed",
-    )
-    records = list(db.scalars(session_query))
-    session_ids = [record.session_id for record in records]
-    attempts = [] if not session_ids else list(db.execute(
-        select(StudyAttempt, Question, Domain)
-        .join(Question, Question.id == StudyAttempt.question_id)
-        .outerjoin(Domain, Domain.id == Question.domain_id)
-        .where(StudyAttempt.user_id == user_id, StudyAttempt.session_id.in_(session_ids))
-    ))
-    domains: dict[str, dict[str, Any]] = {}
-    patterns: dict[tuple[int, tuple[str, ...]], dict[str, Any]] = {}
-    for attempt, question, domain in attempts:
-        domain_name = (domain.name_ko or domain.name_en) if domain else "미분류"
-        domain_item = domains.setdefault(domain_name, {"domain": domain_name, "attempts": 0, "wrong": 0})
-        domain_item["attempts"] += 1
-        domain_item["wrong"] += not attempt.is_correct
-        if not attempt.is_correct:
-            pattern_key = (question.id, tuple(sorted(attempt.selected_answers_json)))
-            item = patterns.setdefault(pattern_key, {
-                "question_id": question.id, "question_uid": question.question_uid,
-                "domain": domain_name,
-                "wrong_count": 0, "selected_answers": [],
-            })
-            item["wrong_count"] += 1
-            item["selected_answers"] = attempt.selected_answers_json
-    sample_ids = [item["question_id"] for item in sorted(patterns.values(), key=lambda value: (-value["wrong_count"], value["question_id"]))[:12]]
-    concepts: dict[int, str] = {}
-    if sample_ids:
-        concepts = {item.question_id: item.related_concepts for item in db.scalars(select(QuestionExplanation).where(
-            QuestionExplanation.question_id.in_(sample_ids),
-            QuestionExplanation.language == "ko",
-            QuestionExplanation.generation_status == "complete",
-        ))}
-    choices = {} if not sample_ids else {
-        (item.question_id, item.choice_key): item.text_ko or item.text_en
-        for item in db.scalars(select(QuestionChoice).where(QuestionChoice.question_id.in_(sample_ids)))
-    }
-    wrong_choice_patterns = []
-    for item in sorted(patterns.values(), key=lambda value: (-value["wrong_count"], value["question_id"]))[:12]:
-        wrong_choice_patterns.append({
-            **item,
-            "selected_choice_texts": [choices.get((item["question_id"], key), key) for key in item["selected_answers"]],
-            "related_concepts": concepts.get(item["question_id"], ""),
-        })
-    return {
-        "certification": certification.name_ko or certification.name_en,
-        "answer_count": len(attempts),
-        "study_scope": "완료한 자격증 학습 및 오답노트 재학습 답안",
-        "domain_performance": list(domains.values()),
-        "wrong_choice_patterns": wrong_choice_patterns,
-    }, len(attempts)
-
-
-@router.get("/wrong-notes/ai-concept-summary/{certification_code}", response_model=AIConceptSummaryStatusOut)
-def get_concept_summary(certification_code: str, db: Db, user: CurrentUser) -> AIConceptSummaryStatusOut:
-    certification = db.scalar(select(Certification).where(Certification.certification_code == certification_code))
-    if certification is None:
-        raise HTTPException(404, "Certification not found")
-    return concept_summary_status(db, owner_id(user), certification)
-
-
-@router.post("/wrong-notes/ai-concept-summary/{certification_code}", response_model=AIConceptSummaryStatusOut)
-def generate_concept_summary(certification_code: str, db: Db, user: CurrentUser, settings: Annotated[Settings, Depends(get_settings)]) -> AIConceptSummaryStatusOut:
-    recheck_maintenance(db, user)
-    certification = db.scalar(select(Certification).where(Certification.certification_code == certification_code))
-    if certification is None:
-        raise HTTPException(404, "Certification not found")
-    user_id = owner_id(user)
-    status = concept_summary_status(db, user_id, certification)
-    if not status.can_generate:
-        raise HTTPException(409, "Answer at least ten completed questions before generating a pattern analysis")
-    existing = db.scalar(select(AIConceptSummary).where(
-        AIConceptSummary.user_id == user_id,
-        AIConceptSummary.certification_id == certification.id,
-    ))
-    payload, answer_count = concept_summary_payload(db, user_id, certification)
-    try:
-        summary = build_ai_adapter(settings).concept_summary(payload, "ko")
-    except AIUnavailableError as exc:
-        raise HTTPException(503, str(exc)) from exc
-    except AIOutputError as exc:
-        raise HTTPException(502, str(exc)) from exc
-    item = existing or AIConceptSummary(user_id=user_id, certification_id=certification.id)
-    item.summary_json = summary
-    item.normal_session_count = answer_count
-    item.retry_session_count = 0
-    item.generated_at = utcnow()
-    item.model_name = settings.openai_explanation_model or settings.openai_model
-    db.add(item)
-    db.add(AIUsageLog(operation="concept_summary", model_name=item.model_name or "", status="complete"))
-    db.commit()
-    return concept_summary_status(db, user_id, certification)
 
 
 @router.delete("/wrong-notes")

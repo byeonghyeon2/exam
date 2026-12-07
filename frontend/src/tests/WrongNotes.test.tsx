@@ -8,17 +8,8 @@ import { WrongNotes } from '../pages/WrongNotes';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-function mockConceptSummary(overrides: Partial<Awaited<ReturnType<typeof endpoints.conceptSummary>>> = {}) {
-  vi.spyOn(endpoints, 'conceptSummary').mockResolvedValue({
-    certification_code: 'DEA-C01', certification_name: 'AWS 데이터 엔지니어',
-    answer_count: 2, minimum_answer_count: 10,
-    can_generate: false, result: null, ...overrides,
-  });
-}
-
 describe('WrongNotes', () => {
   it('marks a fully corrected study group complete and only offers deletion', async () => {
-    mockConceptSummary();
     vi.spyOn(endpoints, 'studyHistory').mockResolvedValue([{
       session_id:'batch-done',certification_code:'DEA-C01',certification_name:'AWS 데이터 엔지니어',completed_at:'2026-08-08T10:00:00Z',
       total_count:3,wrong_count:0,correct_count:3,wrong_questions:[],
@@ -29,7 +20,6 @@ describe('WrongNotes', () => {
     expect(screen.getByRole('button',{name:/삭제/})).toBeInTheDocument();
   });
   it('lets the learner expand their wrong questions and retries only wrong questions', async () => {
-    mockConceptSummary();
     vi.spyOn(endpoints, 'studyHistory').mockResolvedValue([{
       session_id: 'batch-1', certification_code: 'DEA-C01', certification_name: 'AWS 데이터 엔지니어', completed_at: '2026-08-08T10:00:00Z',
       total_count: 10, correct_count: 7, wrong_count: 3,
@@ -56,7 +46,6 @@ describe('WrongNotes', () => {
   });
 
   it('shows the wrong answer in a read-only question detail with an existing AI explanation', async () => {
-    mockConceptSummary();
     vi.spyOn(endpoints, 'studyHistory').mockResolvedValue([{
       session_id: 'batch-1', certification_code: 'DEA-C01', certification_name: 'AWS 데이터 엔지니어', completed_at: '2026-08-08T10:00:00Z',
       total_count: 1, correct_count: 0, wrong_count: 1,
@@ -84,7 +73,6 @@ describe('WrongNotes', () => {
   });
 
   it('deletes a study history card after confirmation', async () => {
-    mockConceptSummary();
     vi.spyOn(endpoints, 'studyHistory').mockResolvedValueOnce([{
       session_id: 'batch-1', certification_code: 'DEA-C01', certification_name: 'AWS 데이터 엔지니어', completed_at: '2026-08-08T10:00:00Z',
       total_count: 10, correct_count: 7, wrong_count: 3, wrong_questions: [],
@@ -95,33 +83,9 @@ describe('WrongNotes', () => {
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><WrongNotes /></MemoryRouter></QueryClientProvider>);
 
     await user.click(await screen.findByRole('button', { name: '삭제' }));
-    expect(window.confirm).toHaveBeenCalledWith('이 오답노트를 목록에서 삭제할까요? 학습 이력은 오답 패턴 분석에 계속 반영됩니다.');
+    expect(window.confirm).toHaveBeenCalledWith('이 오답노트를 목록에서 삭제할까요?');
     expect(remove).toHaveBeenCalledWith('batch-1', expect.anything());
     await waitFor(() => expect(screen.queryByRole('heading', { name: '학습 기록 #1' })).not.toBeInTheDocument());
   });
 
-  it('shows the pattern-analysis activation guide with the current progress', async () => {
-    mockConceptSummary();
-    vi.spyOn(endpoints, 'studyHistory').mockResolvedValue([{
-      session_id:'batch-1', certification_code:'DEA-C01', certification_name:'AWS 데이터 엔지니어', completed_at:'2026-08-08T10:00:00Z',
-      total_count:10, wrong_count:2, correct_count:8, wrong_questions:[],
-    }]);
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><WrongNotes /></MemoryRouter></QueryClientProvider>);
-    expect(await screen.findByRole('button', { name: 'AWS 데이터 엔지니어 오답 패턴 분석 안내' })).toBeInTheDocument();
-    expect(screen.getByText('완료한 학습 및 오답노트 재학습 답안이 10문제 이상이면 분석할 수 있습니다.')).toBeInTheDocument();
-    expect(await screen.findByText('완료 답안 2/10문제')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '오답 패턴 분석' })).toBeDisabled();
-  });
-
-  it('keeps the wrong-note screen usable when the optional AI summary status is unavailable', async () => {
-    vi.spyOn(endpoints, 'conceptSummary').mockRejectedValue(new Error('unavailable'));
-    vi.spyOn(endpoints, 'studyHistory').mockResolvedValue([{
-      session_id:'batch-1', certification_code:'DEA-C01', certification_name:'AWS 데이터 엔지니어', completed_at:'2026-08-08T10:00:00Z',
-      total_count:10, wrong_count:2, correct_count:8, wrong_questions:[],
-    }]);
-    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MemoryRouter><WrongNotes /></MemoryRouter></QueryClientProvider>);
-    expect(await screen.findByRole('heading', { name: '학습 기록 #1' })).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByText('오답 패턴 분석 정보를 불러오지 못했습니다.')).not.toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: '오답 패턴 분석' })).not.toBeInTheDocument();
-  });
 });
