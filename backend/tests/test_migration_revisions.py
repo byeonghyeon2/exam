@@ -1,6 +1,5 @@
-from pathlib import Path
 import runpy
-
+from pathlib import Path
 
 VERSIONS = Path(__file__).parents[1] / "alembic" / "versions"
 

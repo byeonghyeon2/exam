@@ -15,9 +15,9 @@ from app.models.entities import (
     Question,
     QuestionAnswerVersion,
     QuestionChoice,
+    QuestionExplanation,
     StudyAttempt,
     StudySessionRecord,
-    QuestionExplanation,
     WrongNote,
 )
 

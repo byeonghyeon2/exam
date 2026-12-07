@@ -16,10 +16,10 @@ from app.models.entities import (
     QuestionChoice,
     QuestionReviewAudit,
 )
+from app.repositories.exams import ExamRepository
 from scripts.apply_question_audit import apply, preflight
 from scripts.import_question_review_history import unique_question_pairs
 from scripts.quarantine_question_holds import preflight as quarantine_preflight
-from app.repositories.exams import ExamRepository
 
 
 def test_excluded_questions_are_not_eligible_for_study_and_are_counted_by_domain() -> None:
