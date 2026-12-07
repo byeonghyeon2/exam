@@ -15,7 +15,11 @@ jobs:
           python-version: '3.12'
           cache: pip
       - run: python -m pip install -e '.[dev]'
-      - run: python -m ruff check .
+      # Keep deployed migration checksums unchanged; exempt import ordering only.
+      - run: >-
+          python -m ruff check .
+          --extend-per-file-ignores 'alembic/versions/0011_ai_concept_summaries.py:I001'
+          --extend-per-file-ignores 'alembic/versions/0012_preserve_deleted_wrong_note_history.py:I001'
       - run: python -m mypy app
       - run: python -m pytest
         env:
