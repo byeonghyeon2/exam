@@ -82,6 +82,7 @@ def test_problem_management_and_mock_exams_follow_the_selected_certification() -
         excluded_question = add_question(
             "SNOW-STORAGE-EXCLUDED", snow, snow_storage, "needs_review",
         )
+        excluded_question_id = excluded_question.id
         db.add_all([
             QuestionReport(question_id=dea_question.id, report_type="other", description="AWS 신고"),
             QuestionReport(question_id=snow_questions[0].id, report_type="other", description="Snow 신고"),
@@ -135,7 +136,7 @@ def test_problem_management_and_mock_exams_follow_the_selected_certification() -
                 json={"certification_code": "SNOW-CORE", "mode": "random", "question_count": 5, "seed": 7},
             )
             assert study.status_code == 201
-            assert excluded_question.id not in study.json()["question_ids"]
+            assert excluded_question_id not in study.json()["question_ids"]
             assert client.get(
                 "/api/v1/admin/mock-exam-readiness",
                 params={"certification_code": "MISSING"},

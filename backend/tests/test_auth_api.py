@@ -115,6 +115,9 @@ def test_admin_bootstrap_login_and_managed_user_access() -> None:
                 learner_user = db.scalar(select(User).where(User.username == "learner"))
                 _session, learner_token = create_session(db, learner_user, settings, purpose="full")
                 db.commit()
+            # Replace the registration cookie rather than send two same-name
+            # cookies with different domains to the test server.
+            client.cookies.clear()
             client.cookies.set("certexam_session", learner_token)
             assert client.get("/api/v1/certifications").status_code == 200
             assert client.get("/api/v1/admin/users").status_code == 403
