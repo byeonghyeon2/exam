@@ -19,6 +19,31 @@ sys.modules[spec.name] = deploy
 spec.loader.exec_module(deploy)
 
 
+class DeploymentReadinessTests(unittest.TestCase):
+    def test_database_restart_does_not_stop_backend(self):
+        config = (MODULE.parent / 'exam-backend-release.conf').read_text(encoding='utf-8')
+        unit = config.split('[Unit]', 1)[1].split('[Service]', 1)[0]
+        self.assertIn('\nRequires=\n', unit)
+        self.assertIn('\nWants=mysql.service\n', unit)
+        self.assertIn('\nAfter=mysql.service\n', unit)
+        self.assertNotIn('Requires=mysql.service', unit)
+        installer = (MODULE.parent / 'install.sh').read_text(encoding='utf-8')
+        self.assertIn('exam-backend.service.d/30-release.conf', installer)
+
+    def test_inactive_backend_reports_recovery_without_mutation(self):
+        job = deploy.Deployment(deploy.Config())
+        with patch.object(job, 'command', side_effect=deploy.DeploymentError('exit 3')) as command:
+            with self.assertRaisesRegex(deploy.DeploymentError, 'sudo systemctl start exam-backend.service'):
+                job.check_backend_active()
+        command.assert_called_once_with(['systemctl', 'is-active', '--quiet', 'exam-backend.service'])
+
+    def test_active_backend_needs_no_recovery(self):
+        job = deploy.Deployment(deploy.Config())
+        with patch.object(job, 'command', return_value='') as command:
+            job.check_backend_active()
+        command.assert_called_once_with(['systemctl', 'is-active', '--quiet', 'exam-backend.service'])
+
+
 class FakeDeployment(deploy.Deployment):
     def __init__(self, config, fail=''):
         super().__init__(config)

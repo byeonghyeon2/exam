@@ -103,6 +103,22 @@ sudo bash /path/to/deploy/ubuntu/install.sh
 
 ## 상태 및 오류
 
+### MySQL 업데이트 후 백엔드가 중지된 경우
+
+2026-12-08 운영 장애는 자동 OS 업데이트의 MySQL 재시작과 기존
+`Requires=mysql.service` 의존성이 결합해 백엔드까지 중지된 경우였다.
+`Restart=on-failure`는 systemd 의존성에 의한 명시적인 stop을 복구하지 않는다.
+`exam-backend-release.conf`는 기존 Requires를 비우고 `Wants=mysql.service`와
+`After=mysql.service`로 기동 순서만 유지한다. DB 연결은 기존 `pool_pre_ping=True`를 사용한다.
+DB 중단 중에는 요청이 실패할 수 있지만, DB 복구 이후 백엔드가 계속 중지돼 있는 문제를 방지한다.
+보안 업데이트를 비활성화하거나 DB/배포 검증을 생략하지 않는다.
+
+이 drop-in과 root 배포 controller는 일반 앱 배포로 갱신되지 않는다.
+검토한 파일을 root로 설치하고 `systemctl daemon-reload`해야 적용된다.
+이 설정 재읽기 자체에는 backend/MySQL 재시작이 필요 없다.
+배포 전 backend가 비활성이면 배포기는 여전히 변경 없이 중단하되,
+복구 명령과 journal 확인 방법을 표시한다. 계획된 중지를 자동으로 취소하지 않는다.
+
 ```bash
 cat /var/lib/exam-deploy/status.json
 systemctl status exam-deploy.service --no-pager

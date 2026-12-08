@@ -169,7 +169,18 @@ class Deployment:
         if (self.c.node_environments.stat().st_uid != 0
                 or self.c.node_environments.stat().st_mode & 0o022):
             raise DeploymentError('Unsafe Node environment store permissions')
-        self.command(['systemctl', 'is-active', '--quiet', 'exam-backend.service'])
+        self.check_backend_active()
+
+    def check_backend_active(self) -> None:
+        try:
+            self.command(['systemctl', 'is-active', '--quiet', 'exam-backend.service'])
+        except DeploymentError as error:
+            raise DeploymentError(
+                'Backend is not active; no release or DB changes made. '
+                'Run: sudo systemctl start exam-backend.service ; '
+                'then verify its health and retry deployment. '
+                'If startup fails, inspect: sudo journalctl -u exam-backend.service -n 50'
+            ) from error
 
     def fetch(self) -> str:
         mirror = self.c.build_home / 'repository.git'
