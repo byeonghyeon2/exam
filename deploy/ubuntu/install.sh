@@ -7,7 +7,7 @@ umask 027
 bundle=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # 설치는 도구와 서비스 설정만 갱신한다. 소스 배포/DB 변경/백엔드 재시작은 없다.
 echo '[설치 1/4] 필수 파일·명령·기존 서버 구성 확인'
-for file in exam-deploy exam_deploy.py exam-deploy.service exam-backend-release.conf exam-db-backup-monthly.conf exam-db-backup; do
+for file in exam-deploy exam_deploy.py exam-deploy.service exam-backend-release.conf fix_backend_dependency.py exam-db-backup-monthly.conf exam-db-backup; do
     [[ -f "$bundle/$file" && ! -L "$bundle/$file" ]] || exit 1
 done
 for tool in git python3 node npm mysql systemctl systemd-run runuser tar flock cp find sort gzip sha256sum; do
@@ -46,6 +46,7 @@ install -o root -g root -m 0755 "$bundle/exam-deploy" /usr/local/sbin/exam-deplo
 install -o root -g root -m 0644 "$bundle/exam-deploy.service" /etc/systemd/system/exam-deploy.service
 install -d -o root -g root -m 0755 /etc/systemd/system/exam-backend.service.d
 install -o root -g root -m 0644 "$bundle/exam-backend-release.conf" /etc/systemd/system/exam-backend.service.d/30-release.conf
+python3 "$bundle/fix_backend_dependency.py"
 install -d -o root -g root -m 0755 /etc/systemd/system/exam-db-backup.timer.d
 install -o root -g root -m 0644 "$bundle/exam-db-backup-monthly.conf" /etc/systemd/system/exam-db-backup.timer.d/30-monthly.conf
 install -o root -g root -m 0750 "$bundle/exam-db-backup" /usr/local/sbin/exam-db-backup
@@ -53,6 +54,10 @@ install -o root -g root -m 0750 "$bundle/exam-db-backup" /usr/local/sbin/exam-db
 echo '[설치 4/4] systemd 설정 검증 및 다시 읽기 (백엔드 재시작 없음)'
 systemd-analyze verify /etc/systemd/system/exam-deploy.service
 systemctl daemon-reload
+if systemctl show exam-backend.service -p Requires --value | tr ' ' '\n' | grep -Fxq mysql.service; then
+    echo 'MySQL hard dependency remains in another unit source; review systemctl cat exam-backend.service.' >&2
+    exit 1
+fi
 # 부팅 때 별도 백업을 실행하지 않고 월간 타이머로만 예약한다. 백업 데이터는 건드리지 않는다.
 systemctl disable exam-db-backup.service
 systemctl enable exam-db-backup.timer

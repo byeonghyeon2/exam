@@ -17,18 +17,40 @@ spec = importlib.util.spec_from_file_location('exam_deploy', MODULE)
 deploy = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = deploy
 spec.loader.exec_module(deploy)
+dependency_spec = importlib.util.spec_from_file_location('fix_backend_dependency', MODULE.parent / 'fix_backend_dependency.py')
+dependency = importlib.util.module_from_spec(dependency_spec)
+dependency_spec.loader.exec_module(dependency)
 
 
 class DeploymentReadinessTests(unittest.TestCase):
     def test_database_restart_does_not_stop_backend(self):
         config = (MODULE.parent / 'exam-backend-release.conf').read_text(encoding='utf-8')
         unit = config.split('[Unit]', 1)[1].split('[Service]', 1)[0]
-        self.assertIn('\nRequires=\n', unit)
+        self.assertNotIn('Requires=', unit)
         self.assertIn('\nWants=mysql.service\n', unit)
         self.assertIn('\nAfter=mysql.service\n', unit)
         self.assertNotIn('Requires=mysql.service', unit)
         installer = (MODULE.parent / 'install.sh').read_text(encoding='utf-8')
         self.assertIn('exam-backend.service.d/30-release.conf', installer)
+        self.assertIn('python3 "$bundle/fix_backend_dependency.py"', installer)
+        self.assertIn('systemctl show exam-backend.service -p Requires --value', installer)
+
+    def test_base_unit_removes_only_mysql_dependency(self):
+        original = '[Unit]\nRequires=mysql.service network.target\nAfter=mysql.service\n[Service]\nEnvironmentFile=/etc/exam/backend.env\n'
+        expected = original.replace('Requires=mysql.service network.target', 'Requires=network.target')
+        self.assertEqual(dependency.corrected_unit(original), expected)
+        self.assertEqual(dependency.corrected_unit(expected), expected)
+
+    def test_mysql_only_dependency_line_is_removed(self):
+        self.assertEqual(dependency.corrected_unit('[Unit]\r\nRequires=mysql.service\r\n'), '[Unit]\r\n')
+
+    def test_unrelated_lines_and_sections_are_preserved(self):
+        original = '[Unit]\nRequires=network.target\n# Requires=mysql.service\n[Service]\nRequires=mysql.service\n'
+        self.assertEqual(dependency.corrected_unit(original), original)
+
+    def test_continued_dependency_refused_before_write(self):
+        with self.assertRaisesRegex(ValueError, 'manual review'):
+            dependency.corrected_unit('[Unit]\nRequires=network.target \\\n mysql.service\n')
 
     def test_inactive_backend_reports_recovery_without_mutation(self):
         job = deploy.Deployment(deploy.Config())

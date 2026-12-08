@@ -108,8 +108,12 @@ sudo bash /path/to/deploy/ubuntu/install.sh
 2026-12-08 운영 장애는 자동 OS 업데이트의 MySQL 재시작과 기존
 `Requires=mysql.service` 의존성이 결합해 백엔드까지 중지된 경우였다.
 `Restart=on-failure`는 systemd 의존성에 의한 명시적인 stop을 복구하지 않는다.
-`exam-backend-release.conf`는 기존 Requires를 비우고 `Wants=mysql.service`와
-`After=mysql.service`로 기동 순서만 유지한다. DB 연결은 기존 `pool_pre_ping=True`를 사용한다.
+systemd drop-in에서는 빈 `Requires=`로 기존 의존성을 제거할 수 없다.
+설치 시 `fix_backend_dependency.py`가 원본 unit을 백업하고 `[Unit]`의
+`Requires`에서 `mysql.service`만 제거한다. 다른 의존성·환경 설정은 유지한다.
+`exam-backend-release.conf`는 `Wants=mysql.service`와 `After=mysql.service`를 추가한다.
+설치 후 실제 `systemctl show ... -p Requires`에도 MySQL이 없는지 검증한다.
+DB 연결은 기존 `pool_pre_ping=True`를 사용한다.
 DB 중단 중에는 요청이 실패할 수 있지만, DB 복구 이후 백엔드가 계속 중지돼 있는 문제를 방지한다.
 보안 업데이트를 비활성화하거나 DB/배포 검증을 생략하지 않는다.
 
