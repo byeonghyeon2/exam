@@ -13,6 +13,7 @@ node_modules/
 .npm-cache/
 dist/
 frontend/preview/
+frontend/.local-review/
 coverage/
 .coverage
 .vite/
