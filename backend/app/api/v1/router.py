@@ -39,7 +39,12 @@ from app.models.entities import (
 )
 from app.repositories.exams import ExamRepository
 from app.schemas.api import *
-from app.services.ai import AIOutputError, AIUnavailableError, build_ai_adapter
+from app.services.ai import (
+    AIAnswerConflictError,
+    AIOutputError,
+    AIUnavailableError,
+    build_ai_adapter,
+)
 from app.services.allocation import allocate_by_domain
 from app.services.scoring import percentage, scaled_score, score_answer
 
@@ -654,6 +659,8 @@ def generate_explanation(question_id: int, payload: ExplanationGenerate, db: Db,
     }
     try:
         data = build_ai_adapter(settings).explain(explanation_input, payload.language)
+    except AIAnswerConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
     except AIUnavailableError as exc:
         raise HTTPException(503, str(exc)) from exc
     except AIOutputError as exc:
@@ -667,6 +674,7 @@ def generate_explanation(question_id: int, payload: ExplanationGenerate, db: Db,
     item.exam_traps = data["exam_traps"]
     item.memory_summary = data["memory_summary"]
     item.model_name = settings.openai_explanation_model or settings.openai_model
+    item.prompt_version = 'answer-guard-v2'
     item.generation_status = "complete"
     db.add(item); db.commit(); return item
 
