@@ -13,6 +13,7 @@ from app.models.entities import (
     QuestionChoice,
     QuestionExplanation,
 )
+from scripts.apply_reviewed_explanations import apply_reviewed
 from scripts.explanation_bundle import export_bundle, import_bundle, read_json
 
 
@@ -174,3 +175,27 @@ def test_review_reason_is_required_and_no_result_identity_can_change(db):
     row['question_uid'] = '다른 문제'
     with pytest.raises(ValueError, match='identity'):
         import_bundle(db, bundle)
+
+
+def test_reviewed_apply_backs_up_and_preserves_old_rows(db, tmp_path):
+    raw = result(db)
+    assert apply_reviewed(db, raw, tmp_path)['pending'] == 1
+    assert not list(tmp_path.iterdir())
+    receipt = apply_reviewed(db, raw, tmp_path, apply=True)
+    assert receipt['preserved_existing_rows'] == 1
+    assert len(receipt['inserted_ids']) == 1
+    assert (tmp_path / 'verified.json').is_file()
+    assert len(read_json(tmp_path / 'explanations-before.json')) == 1
+    assert db.get(QuestionExplanation, 1).core_reason == '기존'
+
+
+def test_reviewed_apply_rejects_holds_and_existing_output(db, tmp_path):
+    raw = result(db)
+    raw['results'][0]['status'] = 'review_required'
+    with pytest.raises(ValueError, match='approved'):
+        apply_reviewed(db, raw, tmp_path, apply=True)
+    raw = result(db)
+    (tmp_path / 'explanations-before.json').write_text('{}', encoding='utf-8')
+    with pytest.raises(FileExistsError):
+        apply_reviewed(db, raw, tmp_path, apply=True)
+    assert len(list(db.scalars(select(QuestionExplanation)))) == 1
