@@ -94,6 +94,28 @@ def test_existing_explanation_is_not_overwritten(db):
         import_bundle(db, bundle, apply=True, model='external-reviewed')
 
 
+def test_skip_existing_preserves_every_field_even_when_different(db):
+    bundle = result(db)
+    existing = QuestionExplanation(question_id=1, language='ko', core_reason='운영 기존 해설', correct_answer_summary='기존 정답', generation_status='stale')
+    db.add(existing)
+    db.commit()
+    before = {c.name: getattr(existing, c.name) for c in existing.__table__.columns}
+    summary = import_bundle(db, bundle, apply=True, model='external-reviewed', skip_existing=True)
+    db.commit()
+    db.refresh(existing)
+    assert summary['skipped_existing'] == 1
+    assert summary['pending'] == 0
+    assert before == {c.name: getattr(existing, c.name) for c in existing.__table__.columns}
+
+
+def test_skip_existing_still_validates_source_for_new_insertions(db):
+    bundle = result(db)
+    db.get(Question, 1).question_ko = '변경된 원본'
+    db.flush()
+    with pytest.raises(ValueError, match='Source changed'):
+        import_bundle(db, bundle, apply=True, model='external-reviewed', skip_existing=True)
+
+
 def test_review_required_is_not_inserted(db):
     bundle = result(db)
     bundle['results'][0].update(status='review_required', explanation=None, review_reason='정답 검증 필요')

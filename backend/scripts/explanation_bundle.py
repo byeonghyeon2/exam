@@ -103,7 +103,7 @@ def export_bundle(db: Session, code: str) -> dict:
     return {'schema_version': 'explanation-bundle-v1', 'certification_code': code, 'language': 'ko', 'manifest_sha256': fingerprint({'manifest': manifest}), 'manifest': manifest, 'questions': questions}
 
 
-def import_bundle(db: Session, raw: dict, *, apply: bool = False, model: str = '') -> dict:
+def import_bundle(db: Session, raw: dict, *, apply: bool = False, model: str = '', skip_existing: bool = False) -> dict:
     bundle = Bundle.model_validate(raw)
     if bundle.manifest_sha256 != fingerprint({'manifest': [item.model_dump() for item in bundle.manifest]}):
         raise ValueError('Export manifest checksum mismatch')
@@ -121,7 +121,7 @@ def import_bundle(db: Session, raw: dict, *, apply: bool = False, model: str = '
     if cert is None or not cert.is_active:
         raise ValueError('Certification not active or not found')
     pending = []
-    already = review = 0
+    already = review = skipped = 0
     for identity in bundle.manifest:
         row = results[identity.question_id]
         if Identity.model_validate(row.model_dump(include=set(Identity.model_fields))) != identity:
@@ -130,6 +130,16 @@ def import_bundle(db: Session, raw: dict, *, apply: bool = False, model: str = '
         if apply:
             stmt = stmt.with_for_update()
         question = db.scalar(stmt)
+        if question is None or question.certification_id != cert.id or question.question_uid != identity.question_uid:
+            raise ValueError(f'Question identity mismatch: {identity.question_uid}')
+        if skip_existing:
+            exists = db.scalar(select(QuestionExplanation.id).where(
+                QuestionExplanation.question_id == question.id,
+                QuestionExplanation.language == 'ko',
+            ))
+            if exists is not None:
+                skipped += 1
+                continue
         if (question is None or question.certification_id != cert.id or not question.is_active
                 or question.verification_status not in {'verified', 'provided'}):
             raise ValueError(f'Question is no longer eligible: {identity.question_uid}')
@@ -161,7 +171,7 @@ def import_bundle(db: Session, raw: dict, *, apply: bool = False, model: str = '
         for question_id, content in pending:
             db.add(QuestionExplanation(question_id=question_id, language='ko', generation_status='complete', model_name=model, prompt_version='bundle-v1', **content))
         db.flush()
-    return {'total': len(results), 'pending': len(pending), 'already_applied': already, 'review_required': review}
+    return {'total': len(results), 'pending': len(pending), 'already_applied': already, 'review_required': review, 'skipped_existing': skipped}
 
 
 def read_json(path: Path) -> dict:
@@ -186,6 +196,7 @@ def main() -> None:
     load.add_argument('--file', type=Path, required=True)
     load.add_argument('--apply', action='store_true')
     load.add_argument('--model', default='')
+    load.add_argument('--skip-existing', action='store_true', help='Skip any existing Korean explanation without modifying it')
     args = parser.parse_args()
     from app.db.session import SessionLocal
     with SessionLocal() as db:
@@ -198,11 +209,11 @@ def main() -> None:
             print(json.dumps({'exported': len(bundle['questions']), 'output': str(args.output)}))
         else:
             raw = read_json(args.file)
-            result = import_bundle(db, raw, apply=args.apply, model=args.model)
+            result = import_bundle(db, raw, apply=args.apply, model=args.model, skip_existing=args.skip_existing)
             if args.apply:
                 db.commit()
                 db.expire_all()
-                verified = import_bundle(db, raw)
+                verified = import_bundle(db, raw, skip_existing=args.skip_existing)
                 if verified['pending']:
                     raise RuntimeError('Post-commit verification failed')
             print(json.dumps({'mode': 'apply' if args.apply else 'preflight', **result}))
