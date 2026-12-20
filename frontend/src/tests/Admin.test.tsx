@@ -100,7 +100,7 @@ describe('Admin mobile layout', () => {
     expect(reports.getByRole('columnheader', { name: '유형' })).toHaveClass('report-type');
     expect(reports.queryByRole('columnheader', { name: '상태' })).not.toBeInTheDocument();
     expect(await screen.findByRole('heading', {name:'검토 및 교정 이력'})).toBeInTheDocument();
-    expect(screen.getByText('교정 완료')).toBeInTheDocument();
+    expect(await screen.findByText('교정 완료')).toBeInTheDocument();
     expect(screen.getByRole('tab',{name:/수집 및 변환/})).toHaveAttribute('aria-selected','true');
     await userEvent.click(await screen.findByRole('button',{name:/AWS-DEA-C01-000149/}));
     expect(await screen.findByRole('dialog',{name:'AWS-DEA-C01-000149'})).toHaveTextContent('보기 A');

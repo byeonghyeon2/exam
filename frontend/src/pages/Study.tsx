@@ -278,7 +278,7 @@ function QuestionView({ question, sessionId, session, onNext, onComplete, onAnsw
         <button className="ai-explanation-button" type="button" disabled={explanation.isPending || Boolean(explanation.data) || explanationNeedsReview} onClick={() => explanation.mutate()}>{explanation.isPending ? '생성 중…' : explanation.data ? '해설 생성 완료' : 'AI 해설'}</button>
       </div>}
       {explanation.data && <ExplanationCard explanation={explanation.data} question={question} selected={selected} correctAnswers={result?.correct_answers ?? []} />}
-      {explanation.isError && <div className="ai-explanation-error" role="alert"><b>{explanationNeedsReview?'정답 검토가 필요한 문제입니다.':'AI 해설을 생성하지 못했습니다.'}</b><span>{explanation.error.message}</span>{explanationNeedsReview?<span>문제 신고로 검토를 요청하거나 다음 문제로 이동할 수 있습니다.</span>:<button type="button" onClick={() => explanation.mutate()}>다시 시도</button>}</div>}
+      {explanation.isError && <div className={`ai-explanation-error${explanationNeedsReview?' review-required':''}`} role="alert"><b>{explanationNeedsReview?'정답 검토가 필요한 문제입니다.':'AI 해설을 생성하지 못했습니다.'}</b><span>{explanation.error.message}</span>{explanationNeedsReview?<span>문제 신고로 검토를 요청하거나 다음 문제로 이동할 수 있습니다.</span>:<button type="button" onClick={() => explanation.mutate()}>다시 시도</button>}</div>}
       <div className="actions study-question-actions">
         <button type="button" onClick={onExit}>학습 나가기</button>
         <button className="button secondary" type="button" onClick={() => setReportOpen(true)}>문제 신고</button>
