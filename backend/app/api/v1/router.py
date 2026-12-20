@@ -1,3 +1,4 @@
+import logging
 import random
 from datetime import UTC, timedelta
 from pathlib import Path
@@ -660,7 +661,11 @@ def generate_explanation(question_id: int, payload: ExplanationGenerate, db: Db,
     try:
         data = build_ai_adapter(settings).explain(explanation_input, payload.language)
     except AIAnswerConflictError as exc:
-        raise HTTPException(409, str(exc)) from exc
+        logging.getLogger(__name__).warning(
+            'AI explanation review required: question_id=%s verdict=%s assessed_answers=%s',
+            question_id, exc.verdict, exc.assessed_answers,
+        )
+        raise HTTPException(409, {'code': 'EXPLANATION_REVIEW_REQUIRED', 'message': str(exc)}) from exc
     except AIUnavailableError as exc:
         raise HTTPException(503, str(exc)) from exc
     except AIOutputError as exc:

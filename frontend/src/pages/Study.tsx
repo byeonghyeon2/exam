@@ -165,6 +165,7 @@ function QuestionView({ question, sessionId, session, onNext, onComplete, onAnsw
   const explanation = useMutation({
     mutationFn: () => endpoints.generateExplanation(question!.id),
   });
+  const explanationNeedsReview=explanation.error instanceof ApiError&&explanation.error.code==='EXPLANATION_REVIEW_REQUIRED';
   useEffect(() => {
     if (!explanation.isPending) return;
     const previousOverflow = document.body.style.overflow;
@@ -274,15 +275,15 @@ function QuestionView({ question, sessionId, session, onNext, onComplete, onAnsw
       </fieldset>
       {result && <div className={`feedback ${result.is_correct ? 'success' : 'danger'}`} role="status">
         <div><b>{result.is_correct ? '정답입니다!' : '아쉬워요. 다시 기억해 두세요.'}</b><p>{result.explanation?.core_reason ?? '정답과 선택지를 비교해 보세요.'}</p></div>
-        <button className="ai-explanation-button" type="button" disabled={explanation.isPending || Boolean(explanation.data)} onClick={() => explanation.mutate()}>{explanation.isPending ? '생성 중…' : explanation.data ? '해설 생성 완료' : 'AI 해설'}</button>
+        <button className="ai-explanation-button" type="button" disabled={explanation.isPending || Boolean(explanation.data) || explanationNeedsReview} onClick={() => explanation.mutate()}>{explanation.isPending ? '생성 중…' : explanation.data ? '해설 생성 완료' : 'AI 해설'}</button>
       </div>}
       {explanation.data && <ExplanationCard explanation={explanation.data} question={question} selected={selected} correctAnswers={result?.correct_answers ?? []} />}
-      {explanation.isError && <div className="ai-explanation-error" role="alert"><b>AI 해설을 생성하지 못했습니다.</b><span>{explanation.error.message}</span><button type="button" onClick={() => explanation.mutate()}>다시 시도</button></div>}
+      {explanation.isError && <div className="ai-explanation-error" role="alert"><b>{explanationNeedsReview?'정답 검토가 필요한 문제입니다.':'AI 해설을 생성하지 못했습니다.'}</b><span>{explanation.error.message}</span>{explanationNeedsReview?<span>문제 신고로 검토를 요청하거나 다음 문제로 이동할 수 있습니다.</span>:<button type="button" onClick={() => explanation.mutate()}>다시 시도</button>}</div>}
       <div className="actions study-question-actions">
         <button type="button" onClick={onExit}>학습 나가기</button>
         <button className="button secondary" type="button" onClick={() => setReportOpen(true)}>문제 신고</button>
         {!result
-          ? <button className="button" disabled={!selected.length || submit.isPending} onClick={() => submit.mutate()}>{submit.isPending ? '채점 중…' : '정답 확인'}</button>
+          ? <button className="button" disabled={selected.length !== question.required_answer_count || submit.isPending} onClick={() => submit.mutate()}>{submit.isPending ? '채점 중…' : '정답 확인'}</button>
           : <button className="button" disabled={movingNext} onClick={() => void moveNext(session.current_index + 1 >= session.total_questions)}>{movingNext ? '정리하는 중…' : session.current_index + 1 >= session.total_questions ? '학습 결과 보기' : '다음 문제'}</button>}
       </div>
       {submit.isError && <ErrorState error={submit.error} />}

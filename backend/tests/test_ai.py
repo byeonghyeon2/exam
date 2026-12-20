@@ -68,6 +68,7 @@ def test_conflict_api_does_not_write_explanation(monkeypatch):
     with pytest.raises(HTTPException) as error:
         router.generate_explanation(1, ExplanationGenerate(language='ko'), db, None, Settings())
     assert error.value.status_code == 409
+    assert error.value.detail['code'] == 'EXPLANATION_REVIEW_REQUIRED'
     db.add.assert_not_called()
     db.commit.assert_not_called()
 

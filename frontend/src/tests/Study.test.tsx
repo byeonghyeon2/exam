@@ -212,10 +212,13 @@ describe('Study', () => {
     const second = screen.getByRole('checkbox', { name: /다른 선택/ });
     const third = screen.getByRole('checkbox', { name: /실제 정답/ });
     await user.click(first);
+    expect(screen.getByRole('button',{name:'정답 확인'})).toBeDisabled();
     await user.click(second);
+    expect(screen.getByRole('button',{name:'정답 확인'})).toBeEnabled();
     await user.click(third);
     expect(third).not.toBeChecked();
     await user.click(first);
+    expect(screen.getByRole('button',{name:'정답 확인'})).toBeDisabled();
     expect(first).not.toBeChecked();
     await user.click(third);
     expect(third).toBeChecked();
@@ -267,6 +270,22 @@ describe('Study', () => {
     expect(correctAnswer).not.toBeChecked();
     expect(selectedAnswer.closest('label')).toHaveClass('incorrect');
     expect(correctAnswer.closest('label')).toHaveClass('correct');
+  });
+
+  it('does not offer paid retries when explanation generation requires review', async () => {
+    vi.spyOn(endpoints,'study').mockResolvedValue(session);
+    vi.spyOn(endpoints,'submitStudy').mockResolvedValue({is_correct:false,correct_answers:['C']});
+    const generate=vi.spyOn(endpoints,'generateExplanation').mockRejectedValue(new ApiError('관리자 검토가 필요합니다.',409,{detail:{code:'EXPLANATION_REVIEW_REQUIRED',message:'관리자 검토가 필요합니다.'}}));
+    const user=userEvent.setup();
+    renderStudy();
+    await user.click(await screen.findByRole('radio',{name:/사용자 선택/}));
+    await user.click(screen.getByRole('button',{name:'정답 확인'}));
+    await user.click(await screen.findByRole('button',{name:'AI 해설'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('정답 검토가 필요한 문제입니다.');
+    expect(screen.queryByRole('button',{name:'다시 시도'})).not.toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'AI 해설'})).toBeDisabled();
+    expect(screen.getByRole('button',{name:/다음 문제|학습 결과 보기/})).toBeEnabled();
+    expect(generate).toHaveBeenCalledTimes(1);
   });
 
   it('generates and displays an AI explanation after grading', async () => {

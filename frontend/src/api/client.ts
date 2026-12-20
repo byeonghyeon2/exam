@@ -24,5 +24,12 @@ export function resolveApiBase(configured:string|undefined,location:ApiLocation)
   }catch{return DEFAULT_API_BASE;}
 }
 const BASE=resolveApiBase(import.meta.env.VITE_API_BASE_URL as string|undefined,window.location);
-export class ApiError extends Error { constructor(message:string,readonly status:number,readonly detail?:unknown){super(message)} }
-export async function api<T>(path:string,init?:RequestInit):Promise<T>{const res=await fetch(`${BASE}${path}`,{...init,credentials:'include',headers:{'Content-Type':'application/json',...init?.headers}});const body:unknown=await res.json().catch(()=>null);if(!res.ok){const msg=typeof body==='object'&&body!==null&&'detail'in body?String(body.detail):'요청을 처리하지 못했습니다.';throw new ApiError(msg,res.status,body)}return body as T}
+export class ApiError extends Error {
+  readonly code?:string;
+  constructor(message:string,readonly status:number,readonly detail?:unknown){
+    super(message);
+    const value=typeof detail==='object'&&detail!==null&&'detail'in detail?detail.detail:null;
+    if(typeof value==='object'&&value!==null&&'code'in value&&typeof value.code==='string')this.code=value.code;
+  }
+}
+export async function api<T>(path:string,init?:RequestInit):Promise<T>{const res=await fetch(`${BASE}${path}`,{...init,credentials:'include',headers:{'Content-Type':'application/json',...init?.headers}});const body:unknown=await res.json().catch(()=>null);if(!res.ok){const detail=typeof body==='object'&&body!==null&&'detail'in body?body.detail:null;const msg=typeof detail==='object'&&detail!==null&&'message'in detail&&typeof detail.message==='string'?detail.message:detail!==null?String(detail):'요청을 처리하지 못했습니다.';throw new ApiError(msg,res.status,body)}return body as T}

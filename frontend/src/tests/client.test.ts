@@ -37,6 +37,10 @@ describe('resolveApiBase',()=>{
 });
 
 describe('api',()=>{
+  it('preserves a structured explanation-review code and readable message',async()=>{
+    vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({detail:{code:'EXPLANATION_REVIEW_REQUIRED',message:'정답 검토가 필요합니다.'}}),{status:409}));
+    await expect(api('/questions/437/explanation/generate')).rejects.toMatchObject({status:409,code:'EXPLANATION_REVIEW_REQUIRED',message:'정답 검토가 필요합니다.'});
+  });
   it('sends same-origin credentialed JSON requests and returns the response body',async()=>{
     const fetchMock=vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({status:'ok'}),{status:200,headers:{'Content-Type':'application/json'}}));
     await expect(api<{status:string}>('/health',{method:'POST',headers:{'x-test':'yes'}})).resolves.toEqual({status:'ok'});
