@@ -273,6 +273,7 @@ describe('Study', () => {
   });
 
   it('does not offer paid retries when explanation generation requires review', async () => {
+    vi.spyOn(endpoints,'explanation').mockRejectedValue(new ApiError('Not found',404));
     vi.spyOn(endpoints,'study').mockResolvedValue(session);
     vi.spyOn(endpoints,'submitStudy').mockResolvedValue({is_correct:false,correct_answers:['C']});
     const generate=vi.spyOn(endpoints,'generateExplanation').mockRejectedValue(new ApiError('관리자 검토가 필요합니다.',409,{detail:{code:'EXPLANATION_REVIEW_REQUIRED',message:'관리자 검토가 필요합니다.'}}));
@@ -289,6 +290,7 @@ describe('Study', () => {
   });
 
   it('generates and displays an AI explanation after grading', async () => {
+    vi.spyOn(endpoints,'explanation').mockRejectedValue(new ApiError('Not found',404));
     vi.spyOn(endpoints, 'study').mockResolvedValue(session);
     vi.spyOn(endpoints, 'submitStudy').mockResolvedValue({ is_correct: false, correct_answers: ['C'] });
     const generatedExplanation = {
@@ -308,7 +310,8 @@ describe('Study', () => {
     await user.click(screen.getByRole('button', { name: '정답 확인' }));
     await user.click(await screen.findByRole('button', { name: 'AI 해설' }));
 
-    expect(generate).toHaveBeenCalledWith(10);
+    await waitFor(()=>expect(generate).toHaveBeenCalledWith(10));
+    expect(generate).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('alertdialog')).toHaveTextContent('AI 해설 생성 중입니다.');
     expect(document.body).toHaveStyle({ overflow: 'hidden' });
     finishGeneration(generatedExplanation);
@@ -318,6 +321,47 @@ describe('Study', () => {
     expect(screen.getByText('C만 요구사항을 충족합니다.')).toBeInTheDocument();
     expect(screen.getByText('A는 다른 기능을 설명합니다.')).toBeInTheDocument();
     expect(screen.getByText('내가 고른 오답')).toBeInTheDocument();
+  });
+
+  it.each([200,404,503,401])('looks up stored explanations before generation (GET %s)',async(status)=>{
+    const stored={correct_answer_summary:'저장된 정답',core_reason:'저장된 이유',keywords_json:[],choice_analysis_json:{A:'설명'},related_concepts:'개념',exam_traps:'주의',memory_summary:'암기'};
+    vi.spyOn(endpoints,'study').mockResolvedValue(session);
+    vi.spyOn(endpoints,'submitStudy').mockResolvedValue({is_correct:false,correct_answers:['C'],explanation:{core_reason:'부분 해설'}});
+    let resolveLookup!:(value:typeof stored)=>void;
+    let rejectLookup!:(error:Error)=>void;
+    const lookup=vi.spyOn(endpoints,'explanation').mockReturnValue(new Promise((resolve,reject)=>{resolveLookup=resolve;rejectLookup=reject}));
+    const generate=vi.spyOn(endpoints,'generateExplanation').mockResolvedValue(stored);
+    const user=userEvent.setup();
+    renderStudy();
+    await user.click(await screen.findByRole('radio',{name:/사용자 선택/}));
+    await user.click(screen.getByRole('button',{name:'정답 확인'}));
+    await user.click(await screen.findByRole('button',{name:'AI 해설'}));
+    expect(lookup).toHaveBeenCalledWith(10);
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('저장된 해설 확인 중입니다.');
+    expect(screen.queryByText('AI 해설 생성 중입니다.')).not.toBeInTheDocument();
+    expect(generate).not.toHaveBeenCalled();
+    if(status===200)resolveLookup(stored);else rejectLookup(new ApiError('Lookup failed',status));
+    if(status===200||status===404){
+      expect(await screen.findByRole('heading',{name:'AI 해설'})).toBeInTheDocument();
+      expect(screen.getByRole('button',{name:'해설 보기 완료'})).toBeDisabled();
+    }else expect(await screen.findByRole('alert')).toHaveTextContent('Lookup failed');
+    expect(generate).toHaveBeenCalledTimes(status===404?1:0);
+  });
+
+  it('displays a complete submission explanation without lookup or generation',async()=>{
+    const stored={correct_answer_summary:'기존 해설 정답',core_reason:'기존 해설 이유',keywords_json:[],choice_analysis_json:{A:'기존 선택지 설명'},related_concepts:'개념',exam_traps:'주의',memory_summary:'암기'};
+    vi.spyOn(endpoints,'study').mockResolvedValue(session);
+    vi.spyOn(endpoints,'submitStudy').mockResolvedValue({is_correct:false,correct_answers:['C'],explanation:stored});
+    const lookup=vi.spyOn(endpoints,'explanation');
+    const generate=vi.spyOn(endpoints,'generateExplanation');
+    const user=userEvent.setup();
+    renderStudy();
+    await user.click(await screen.findByRole('radio',{name:/사용자 선택/}));
+    await user.click(screen.getByRole('button',{name:'정답 확인'}));
+    expect(await screen.findByRole('heading',{name:'AI 해설'})).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'해설 보기 완료'})).toBeDisabled();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
   });
 
   it('submits a typed problem report from the modal', async () => {

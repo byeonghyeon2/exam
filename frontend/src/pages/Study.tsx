@@ -14,6 +14,14 @@ import type { User } from '../types';
 
 const DEFAULT_STUDY_QUESTION_COUNT = 10;
 
+function isCompleteExplanation(value: Submission['explanation']): value is Explanation {
+  if (!value) return false;
+  const fields = value as Partial<Explanation>;
+  return ['correct_answer_summary','core_reason','related_concepts','exam_traps','memory_summary'].every(key => typeof fields[key as keyof Explanation] === 'string')
+    && Array.isArray(fields.keywords_json) && fields.choice_analysis_json !== null
+    && typeof fields.choice_analysis_json === 'object' && !Array.isArray(fields.choice_analysis_json);
+}
+
 export function Study() {
   const { id } = useParams();
   const location = useLocation();
@@ -162,9 +170,21 @@ function QuestionView({ question, sessionId, session, onNext, onComplete, onAnsw
     mutationFn: () => endpoints.submitStudy(question!.id, sessionId, { selected_answers: selected }),
     onSuccess: value => { setResult(value);onAnswered();if(question)void deleteQuestionDraft(userId,'study',sessionId,question.id); },
   });
+  const [explanationPhase, setExplanationPhase] = useState<'lookup'|'generate'>('lookup');
   const explanation = useMutation({
-    mutationFn: () => endpoints.generateExplanation(question!.id),
+    retry: false,
+    mutationFn: async () => {
+      if (isCompleteExplanation(result?.explanation)) return result.explanation;
+      setExplanationPhase('lookup');
+      try { return await endpoints.explanation(question!.id); }
+      catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 404) throw error;
+      }
+      setExplanationPhase('generate');
+      return endpoints.generateExplanation(question!.id);
+    },
   });
+  const displayedExplanation = explanation.data ?? (isCompleteExplanation(result?.explanation) ? result.explanation : undefined);
   const explanationNeedsReview=explanation.error instanceof ApiError&&explanation.error.code==='EXPLANATION_REVIEW_REQUIRED';
   useEffect(() => {
     if (!explanation.isPending) return;
@@ -275,10 +295,10 @@ function QuestionView({ question, sessionId, session, onNext, onComplete, onAnsw
       </fieldset>
       {result && <div className={`feedback ${result.is_correct ? 'success' : 'danger'}`} role="status">
         <div><b>{result.is_correct ? '정답입니다!' : '아쉬워요. 다시 기억해 두세요.'}</b><p>{result.explanation?.core_reason ?? '정답과 선택지를 비교해 보세요.'}</p></div>
-        <button className="ai-explanation-button" type="button" disabled={explanation.isPending || Boolean(explanation.data) || explanationNeedsReview} onClick={() => explanation.mutate()}>{explanation.isPending ? '생성 중…' : explanation.data ? '해설 생성 완료' : 'AI 해설'}</button>
+        <button className="ai-explanation-button" type="button" disabled={explanation.isPending || Boolean(displayedExplanation) || explanationNeedsReview} onClick={() => explanation.mutate()}>{explanation.isPending ? explanationPhase==='generate'?'생성 중…':'확인 중…' : displayedExplanation ? '해설 보기 완료' : 'AI 해설'}</button>
       </div>}
-      {explanation.data && <ExplanationCard explanation={explanation.data} question={question} selected={selected} correctAnswers={result?.correct_answers ?? []} />}
-      {explanation.isError && <div className={`ai-explanation-error${explanationNeedsReview?' review-required':''}`} role="alert"><b>{explanationNeedsReview?'정답 검토가 필요한 문제입니다.':'AI 해설을 생성하지 못했습니다.'}</b><span>{explanation.error.message}</span>{explanationNeedsReview?<span>문제 신고로 검토를 요청하거나 다음 문제로 이동할 수 있습니다.</span>:<button type="button" onClick={() => explanation.mutate()}>다시 시도</button>}</div>}
+      {displayedExplanation && <ExplanationCard explanation={displayedExplanation} question={question} selected={selected} correctAnswers={result?.correct_answers ?? []} />}
+      {explanation.isError && <div className={`ai-explanation-error${explanationNeedsReview?' review-required':''}`} role="alert"><b>{explanationNeedsReview?'정답 검토가 필요한 문제입니다.':explanationPhase==='generate'?'AI 해설을 생성하지 못했습니다.':'저장된 해설을 확인하지 못했습니다.'}</b><span>{explanation.error.message}</span>{explanationNeedsReview?<span>문제 신고로 검토를 요청하거나 다음 문제로 이동할 수 있습니다.</span>:<button type="button" onClick={() => explanation.mutate()}>다시 시도</button>}</div>}
       <div className="actions study-question-actions">
         <button type="button" onClick={onExit}>학습 나가기</button>
         <button className="button secondary" type="button" onClick={() => setReportOpen(true)}>문제 신고</button>
@@ -290,7 +310,7 @@ function QuestionView({ question, sessionId, session, onNext, onComplete, onAnsw
       {completeError && <ErrorState error={completeError} />}
     </section>
     {reportOpen && <ReportModal questionId={question.id} onClose={() => setReportOpen(false)} />}
-    {explanation.isPending && <div className="grading-overlay ai-loading-overlay" role="alertdialog" aria-modal="true" aria-live="assertive" tabIndex={-1} autoFocus><LoaderCircle className="spin"/><strong>AI 해설 생성 중입니다.</strong><span>문제와 선택지를 분석하고 있습니다. 잠시만 기다려 주세요.</span><div className="loading-bar" aria-hidden="true"><i/></div></div>}
+    {explanation.isPending && <div className="grading-overlay ai-loading-overlay" role="alertdialog" aria-modal="true" aria-live="assertive" tabIndex={-1} autoFocus><LoaderCircle className="spin"/><strong>{explanationPhase==='generate'?'AI 해설 생성 중입니다.':'저장된 해설 확인 중입니다.'}</strong><span>{explanationPhase==='generate'?'문제와 선택지를 분석하고 있습니다. 잠시만 기다려 주세요.':'기존 해설을 불러오고 있습니다. 잠시만 기다려 주세요.'}</span><div className="loading-bar" aria-hidden="true"><i/></div></div>}
   </>;
 }
 

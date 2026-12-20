@@ -78,3 +78,19 @@ def test_missing_key_uses_safe_disabled_adapter() -> None:
     assert isinstance(adapter, DisabledAIAdapter)
     with pytest.raises(AIUnavailableError): adapter.explain({}, "ko")
 
+
+def test_generation_endpoint_returns_existing_database_explanation_without_building_ai(monkeypatch):
+    from app.api.v1 import router
+    from app.schemas.api import ExplanationGenerate
+
+    stored = SimpleNamespace(generation_status='complete')
+    db = Mock()
+    db.scalar.return_value = stored
+    monkeypatch.setattr(router, 'require_answer_before_explanation', lambda *args: None)
+    adapter = Mock(side_effect=AssertionError('Existing DB explanation must never call AI'))
+    monkeypatch.setattr(router, 'build_ai_adapter', adapter)
+    assert router.generate_explanation(10, ExplanationGenerate(language='ko'), db, None, Settings()) is stored
+    adapter.assert_not_called()
+    db.add.assert_not_called()
+    db.commit.assert_not_called()
+

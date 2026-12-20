@@ -68,6 +68,45 @@ function mockAdminData() {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('Admin mobile layout', () => {
+  it('shows historical before and after records rather than the live question', async()=>{
+    mockAdminData();
+    const base=await endpoints.questionReviewDetail('DEA-C01',150);
+    const snapshot=(text:string,answer:string)=>({question_id:150,question_uid:'AWS-DEA-C01-000150',question_type:'multiple_choice',question_ko:text,question_en:'Historical question',required_answer_count:1,domain_id:1,verification_status:'verified',is_active:true,choices:base.question.choices.map((choice,index)=>({choice_key:choice.id,text_ko:choice.text_ko,text_en:choice.text_en,sort_order:index})),final_answers:[answer],explanation:{correct_answer_summary:'정답 근거',core_reason:`${text} 해설`,keywords_json:[],choice_analysis_json:{A:'선택지 분석'},related_concepts:'관련 개념',exam_traps:'주의 사항',memory_summary:'기억 요약'}});
+    vi.mocked(endpoints.questionReviewDetail).mockResolvedValue({...base,before_snapshot:snapshot('이전 문제','A'),after_snapshot:snapshot('이후 문제','B')});
+    renderAdmin(AdminQuestions);
+    await userEvent.click(await screen.findByRole('button',{name:/AWS-DEA-C01-000150/},{timeout:10_000}));
+    const dialog=await screen.findByRole('dialog');
+    await waitFor(()=>expect(within(dialog).getByRole('region',{name:'교정 전'})).toHaveTextContent('이전 문제 해설'));
+    expect(within(dialog).getByRole('region',{name:'교정 후'})).toHaveTextContent('이후 문제 해설');
+    expect(within(dialog).getByRole('region',{name:'교정 전'})).toHaveTextContent('정답 A');
+    expect(within(dialog).getByRole('region',{name:'교정 후'})).toHaveTextContent('정답 B');
+    expect(within(dialog).queryByText('검토 대상 문제')).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button',{name:/채점|제출/})).not.toBeInTheDocument();
+  },15_000);
+
+  it('explicitly marks missing historical records without reconstructing them',async()=>{
+    mockAdminData();
+    renderAdmin(AdminQuestions);
+    await userEvent.click(await screen.findByRole('button',{name:/AWS-DEA-C01-000150/}));
+    const before=await screen.findByRole('region',{name:'교정 전'});
+    expect(before).toHaveTextContent('저장된 교정 전 기록이 없습니다.');
+    expect(screen.getByRole('region',{name:'교정 후'})).toHaveTextContent('저장된 교정 후 기록이 없습니다.');
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('검토 대상 문제');
+  });
+
+  it('requests separate audit details for repeated corrections of one question',async()=>{
+    mockAdminData();
+    const page=await endpoints.questionReviews('DEA-C01','DEA-D1',1);
+    const item=page.items[1]!;
+    vi.mocked(endpoints.questionReviews).mockResolvedValue({...page,items:[{...item,audit_id:11,audit_batch:'first'},{...item,audit_id:12,audit_batch:'second'}]});
+    renderAdmin(AdminQuestions);
+    const rows=await screen.findAllByRole('button',{name:/AWS-DEA-C01-000150/});
+    await userEvent.click(rows[0]!);
+    await waitFor(()=>expect(endpoints.questionReviewDetail).toHaveBeenCalledWith('DEA-C01',150,11));
+    await userEvent.click(screen.getByRole('button',{name:'검토 문항 상세 닫기'}));
+    await userEvent.click(rows[1]!);
+    await waitFor(()=>expect(endpoints.questionReviewDetail).toHaveBeenCalledWith('DEA-C01',150,12));
+  });
   it('renders account data with mobile labels and removes the unclassified area', async () => {
     mockAdminData();
     renderAdmin();

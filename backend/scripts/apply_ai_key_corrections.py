@@ -17,6 +17,7 @@ from app.models.entities import (
     QuestionExplanation,
     QuestionReviewAudit,
 )
+from app.services.question_review_history import review_snapshot
 from scripts.apply_report_corrections import columns, fields
 from scripts.explanation_bundle import Explanation, fingerprint, read_json, snapshot
 
@@ -107,6 +108,7 @@ def apply_corrections(db: Session, payload: dict, *, apply: bool = False, backup
         with backup_path.open('x', encoding='utf-8') as handle:
             json.dump([entry[-1] for entry in staged], handle, ensure_ascii=False, indent=2, default=str)
         for q, old, explanation, patch, audit, reason, answer, _backup in staged:
+            before_snapshot = review_snapshot(db, q)
             old.is_current = False
             db.add(QuestionAnswerVersion(question_id=q.id, answer_source='admin_final', answers_json=[answer], is_current=True, reason=reason))
             if explanation is None:
@@ -114,7 +116,9 @@ def apply_corrections(db: Session, payload: dict, *, apply: bool = False, backup
             for key, value in patch.items():
                 setattr(explanation, key, value)
             db.add(explanation)
-            db.add(QuestionReviewAudit(**audit))
+            db.flush()
+            db.add(QuestionReviewAudit(**audit, before_snapshot_json=before_snapshot,
+                                       after_snapshot_json=review_snapshot(db, q)))
         db.flush()
     return {'pending': len(staged), 'already_applied': replayed, 'backup': str(backup_path) if backup_path else None}
 

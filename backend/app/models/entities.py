@@ -146,6 +146,8 @@ class QuestionReviewAudit(Base, TimestampMixin):
     sources_json: Mapped[list[str]] = mapped_column(JSON, default=list)
     proposed_answers: Mapped[list[str]] = mapped_column(JSON, default=list)
     content_fingerprint: Mapped[str] = mapped_column(String(64))
+    before_snapshot_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    after_snapshot_json: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class StudySessionRecord(Base):
