@@ -71,6 +71,36 @@ def test_user_activity_slides_the_existing_session_without_creating_another_row(
         assert 1754 <= remaining_seconds <= 1755
 
 
+def test_active_session_survives_hours_but_expires_thirty_minutes_after_last_activity(monkeypatch) -> None:
+    from app.services import auth
+
+    now = [utcnow()]
+    monkeypatch.setattr(auth, 'utcnow', lambda: now[0])
+    engine = create_engine('sqlite://')
+    Base.metadata.create_all(engine)
+    settings = Settings(auth_session_minutes=30)
+    with sessionmaker(bind=engine)() as db:
+        user = User(username='long-running-learner', password_hash='fixture', role='user')
+        db.add(user)
+        db.flush()
+        session, token = create_session(db, user, settings)
+        db.commit()
+        original_id = session.id
+        for _ in range(9):
+            now[0] += timedelta(minutes=15)
+            identity = find_session(db, token)
+            assert identity is not None
+            assert refresh_session(db, identity[0], settings, idle_seconds=0) == 1800
+            db.commit()
+            assert identity[0].id == original_id
+        assert db.scalar(select(func.count(AuthSession.id))) == 1
+        now[0] += timedelta(minutes=30, seconds=-1)
+        assert find_session(db, token) is not None
+        now[0] += timedelta(seconds=1)
+        assert find_session(db, token) is None
+    engine.dispose()
+
+
 def test_new_login_removes_older_stale_rows_but_retains_the_latest_revoked_session() -> None:
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)

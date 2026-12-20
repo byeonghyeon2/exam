@@ -24,12 +24,16 @@ export function App() {
   const system=useQuery({queryKey:['system-status'],queryFn:endpoints.systemStatus,retry:false,refetchInterval:15_000});
   const [sessionExpired, setSessionExpired] = useState(false);
   const [showExpirationNotice, setShowExpirationNotice] = useState(false);
+  const [expirationReason, setExpirationReason] = useState<'idle'|'invalidated'>('idle');
   const [adminLoginMode,setAdminLoginMode]=useState(false);
   const wasInMaintenance=useRef(false);
   const unauthenticated = me.error instanceof ApiError && me.error.status === 401;
   const refetchMe=me.refetch;
   useEffect(() => {
-    const expire = () => { setSessionExpired(true); setShowExpirationNotice(true); };
+    const expire = (event: Event) => {
+      setExpirationReason(event instanceof CustomEvent&&event.detail?.reason==='invalidated'?'invalidated':'idle');
+      setSessionExpired(true); setShowExpirationNotice(true);
+    };
     window.addEventListener(SESSION_EXPIRED_EVENT, expire);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, expire);
   }, []);
@@ -86,6 +90,6 @@ export function App() {
     {me.data&&!maintenance&&!sessionExpired&&!me.data.passkey_registration_required&&!me.data.passkey_authentication_required&&<NoticeCenter/>}
     {me.data&&me.isError&&!unauthenticated&&<div className="connection-banner global-connection-banner" role="status">서버 연결이 끊겼습니다. 현재 답안을 이 기기에 보관하고 재연결 중입니다.</div>}
     {content}
-    {showExpirationNotice && <div className="modal-backdrop"><section className="modal session-expired-modal" role="alertdialog" aria-modal="true" aria-labelledby="session-expired-title"><p className="eyebrow">로그인 안내</p><h2 id="session-expired-title">세션이 만료되었습니다</h2><p>30분 동안 활동이 없어 자동으로 로그아웃되었습니다. 다시 로그인해 주세요.</p><div className="actions"><button className="button" onClick={() => setShowExpirationNotice(false)}>확인</button></div></section></div>}
+    {showExpirationNotice && <div className="modal-backdrop"><section className="modal session-expired-modal" role="alertdialog" aria-modal="true" aria-labelledby="session-expired-title"><p className="eyebrow">로그인 안내</p><h2 id="session-expired-title">세션이 만료되었습니다</h2><p>{expirationReason==='idle'?'30분 동안 활동이 없어 자동으로 로그아웃되었습니다. 다시 로그인해 주세요.':'로그인 세션이 종료되었습니다. 서버 재시작, 다른 기기 로그인 또는 세션 만료가 원인일 수 있습니다. 다시 로그인해 주세요.'}</p><div className="actions"><button className="button" onClick={() => setShowExpirationNotice(false)}>확인</button></div></section></div>}
   </ContentProtection>;
 }

@@ -15,10 +15,10 @@ export function SessionActivity() {
     let expired = false;
     let idleTimer = 0;
 
-    const expire = () => {
+    const expire = (reason: 'idle' | 'invalidated' = 'idle') => {
       if (expired) return;
       expired = true;
-      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+      window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT, { detail: { reason } }));
     };
     const scheduleExpiration = () => {
       window.clearTimeout(idleTimer);
@@ -37,7 +37,7 @@ export function SessionActivity() {
         await endpoints.sessionActivity(Math.floor(idleMilliseconds / 1000));
         lastSyncedAt = Date.now();
       } catch (error) {
-        if (error instanceof ApiError && error.status === 401) expire();
+        if (error instanceof ApiError && error.status === 401) expire('invalidated');
         else dirty = true;
       } finally {
         syncing = false;
@@ -45,6 +45,11 @@ export function SessionActivity() {
     };
     const recordActivity = () => {
       if (expired || document.visibilityState !== 'visible') return;
+      // A suspended tab can receive input before its overdue idle timer runs.
+      if (Date.now() - lastActivityAt >= SESSION_IDLE_MS) {
+        expire();
+        return;
+      }
       lastActivityAt = Date.now();
       dirty = true;
       scheduleExpiration();
@@ -59,13 +64,16 @@ export function SessionActivity() {
         scheduleExpiration();
       }
     };
-    const activityEvents: Array<keyof DocumentEventMap> = ['pointerdown', 'keydown', 'touchstart', 'scroll'];
-    activityEvents.forEach(event => document.addEventListener(event, recordActivity, { passive: true }));
+    const activityEvents: Array<keyof DocumentEventMap> = [
+      'pointerdown', 'pointermove', 'mousemove', 'keydown', 'touchstart', 'touchmove', 'wheel', 'scroll', 'input',
+    ];
+    // Scroll does not bubble from nested panels; capture also handles modal inputs.
+    activityEvents.forEach(event => document.addEventListener(event, recordActivity, { passive: true, capture: true }));
     document.addEventListener('visibilitychange', handleVisibility);
     const heartbeat = window.setInterval(() => void syncActivity(), SESSION_HEARTBEAT_MS);
     scheduleExpiration();
     return () => {
-      activityEvents.forEach(event => document.removeEventListener(event, recordActivity));
+      activityEvents.forEach(event => document.removeEventListener(event, recordActivity, true));
       document.removeEventListener('visibilitychange', handleVisibility);
       window.clearInterval(heartbeat);
       window.clearTimeout(idleTimer);

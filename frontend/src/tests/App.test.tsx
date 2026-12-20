@@ -93,6 +93,16 @@ describe('App',()=>{
     expect(loginContextMenu.defaultPrevented).toBe(true);
   });
 
+  it('does not describe server session rejection as thirty minutes of inactivity',async()=>{
+    vi.stubGlobal('fetch',vi.fn((input:string|URL)=>String(input).includes('/auth/me')?Promise.resolve(response(learner)):new Promise(()=>{})));
+    renderApp();
+    await screen.findByRole('navigation',{name:'주 메뉴'});
+    act(()=>window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT,{detail:{reason:'invalidated'}})));
+    expect(screen.getByRole('heading',{name:'로그인'})).toBeInTheDocument();
+    expect(screen.getByRole('alertdialog')).not.toHaveTextContent('30분 동안 활동이 없어');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('서버 재시작');
+  });
+
   it('moves to login and explains when the inactivity session expires',async()=>{
     vi.stubGlobal('fetch',vi.fn((input:string|URL)=>String(input).includes('/auth/me')?Promise.resolve(response(learner)):new Promise(()=>{})));
     renderApp();
@@ -102,6 +112,7 @@ describe('App',()=>{
 
     expect(screen.getByRole('heading',{name:'로그인'})).toBeInTheDocument();
     expect(screen.getByRole('alertdialog')).toHaveTextContent('세션이 만료되었습니다');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('30분 동안 활동이 없어');
     await userEvent.click(screen.getByRole('button',{name:'확인'}));
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(screen.getByRole('heading',{name:'로그인'})).toBeInTheDocument();

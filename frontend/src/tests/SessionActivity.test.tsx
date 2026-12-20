@@ -17,6 +17,51 @@ afterEach(() => {
 });
 
 describe('SessionActivity', () => {
+  it.each(['pointermove', 'mousemove', 'wheel', 'touchmove', 'input', 'scroll'])('counts %s in a nested non-bubbling study area as activity', async eventName => {
+    vi.useFakeTimers();
+    vi.spyOn(endpoints, 'sessionActivity').mockResolvedValue();
+    const expired = vi.fn();
+    window.addEventListener(SESSION_EXPIRED_EVENT, expired);
+    const view = render(<><SessionActivity /><div data-testid="study-scroll"><input /></div></>);
+    const area = view.getByTestId('study-scroll');
+    act(() => { vi.advanceTimersByTime(SESSION_IDLE_MS - 60_000); });
+    fireEvent(area, new Event(eventName, { bubbles: false }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(expired).not.toHaveBeenCalled();
+    expect(endpoints.sessionActivity).toHaveBeenCalled();
+    window.removeEventListener(SESSION_EXPIRED_EVENT, expired);
+  });
+
+  it('keeps activity alive for over an hour, then expires thirty minutes after the final interaction', async () => {
+    vi.useFakeTimers();
+    const heartbeat = vi.spyOn(endpoints, 'sessionActivity').mockResolvedValue();
+    const expired = vi.fn();
+    window.addEventListener(SESSION_EXPIRED_EVENT, expired);
+    render(<SessionActivity />);
+    for (let minute = 0; minute < 65; minute++) {
+      fireEvent(document, new Event('pointermove'));
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    }
+    expect(heartbeat.mock.calls.length).toBeGreaterThanOrEqual(60);
+    expect(expired).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(SESSION_IDLE_MS - 60_000 - 1); });
+    expect(expired).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(expired).toHaveBeenCalledTimes(1);
+    window.removeEventListener(SESSION_EXPIRED_EVENT, expired);
+  });
+
+  it('does not revive an idle session when an overdue timer has not run after sleep', () => {
+    vi.useFakeTimers();
+    const expired = vi.fn();
+    window.addEventListener(SESSION_EXPIRED_EVENT, expired);
+    render(<SessionActivity />);
+    vi.setSystemTime(Date.now() + SESSION_IDLE_MS + 1);
+    fireEvent.pointerDown(document);
+    expect(expired).toHaveBeenCalledTimes(1);
+    window.removeEventListener(SESSION_EXPIRED_EVENT, expired);
+  });
+
   it('expires only after thirty minutes without user activity', () => {
     vi.useFakeTimers();
     const expired = vi.fn();
@@ -53,6 +98,9 @@ describe('SessionActivity', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     render(<SessionActivity />);
     fireEvent.touchStart(document);
+    fireEvent(document, new Event('pointermove'));
+    fireEvent(document, new Event('wheel'));
+    fireEvent(document, new Event('input'));
     act(() => { vi.advanceTimersByTime(SESSION_IDLE_MS); });
     expect(expired).toHaveBeenCalledTimes(1);
     expect(heartbeat).not.toHaveBeenCalled();
@@ -77,6 +125,7 @@ describe('SessionActivity', () => {
     await act(async () => { await Promise.resolve(); });
     expect(heartbeat).toHaveBeenCalledTimes(2);
     expect(expired).toHaveBeenCalledTimes(1);
+    expect(expired.mock.calls[0]?.[0]).toMatchObject({detail:{reason:'invalidated'}});
 
     window.removeEventListener(SESSION_EXPIRED_EVENT, expired);
   });
