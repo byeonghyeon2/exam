@@ -107,10 +107,6 @@ def report_review_required(db: Session, question: Question,
             # Another request inserted the same report; retain the outer transaction.
             pass
     question.is_reported = True
-    from app.services.notifications import notify_admin
-    notify_admin(db, kind='explanation_review', title='해설 관리자 검토 필요',
-                 message=f'Question {question.id}: {reason}', dedup_key=dedup_key,
-                 question_id=question.id)
     db.commit()
     raise HTTPException(409, {
         'code': 'EXPLANATION_REVIEW_REQUIRED', 'reason': reason,

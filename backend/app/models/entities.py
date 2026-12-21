@@ -243,23 +243,6 @@ class QuestionReport(Base):
     dedup_key: Mapped[str | None] = mapped_column(String(128), unique=True)
 
 
-class AdminNotification(Base):
-    """Application incidents, separate from learner notices and infrastructure alerts."""
-
-    __tablename__ = table_name("admin_notifications")
-    id: Mapped[int] = mapped_column(primary_key=True)
-    kind: Mapped[str] = mapped_column(String(32), index=True)
-    severity: Mapped[str] = mapped_column(String(16), default="warning")
-    title: Mapped[str] = mapped_column(String(255))
-    message: Mapped[str] = mapped_column(Text)
-    dedup_key: Mapped[str] = mapped_column(String(128), unique=True)
-    question_id: Mapped[int | None] = mapped_column(ForeignKey(f"{table_name('questions')}.id", ondelete="SET NULL"))
-    occurrence_count: Mapped[int] = mapped_column(Integer, default=1)
-    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
-    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
-
 class AppSetting(Base, TimestampMixin):
     __tablename__ = table_name("app_settings")
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
@@ -380,29 +363,3 @@ class Notice(Base, TimestampMixin):
     is_published: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     maintenance_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revision: Mapped[int] = mapped_column(Integer, default=1)
-
-
-class WebPushSubscription(Base):
-    __tablename__ = table_name("web_push_subscriptions")
-    id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey(f"{table_name('users')}.id", ondelete="CASCADE"), index=True)
-    endpoint_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    endpoint: Mapped[str] = mapped_column(Text)
-    p256dh: Mapped[str] = mapped_column(String(128))
-    auth: Mapped[str] = mapped_column(String(64))
-    active: Mapped[bool] = mapped_column(Boolean, default=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-
-class WebPushDelivery(Base):
-    __tablename__ = table_name("web_push_deliveries")
-    __table_args__ = (UniqueConstraint("subscription_id", "notification_id", "window", name="uq_push_incident_window"),)
-    id: Mapped[int] = mapped_column(primary_key=True)
-    subscription_id: Mapped[int] = mapped_column(ForeignKey(f"{table_name('web_push_subscriptions')}.id", ondelete="CASCADE"), index=True)
-    notification_id: Mapped[int] = mapped_column(ForeignKey(f"{table_name('admin_notifications')}.id", ondelete="CASCADE"), index=True)
-    window: Mapped[int] = mapped_column(Integer)
-    state: Mapped[str] = mapped_column(String(16), default="pending", index=True)
-    attempts: Mapped[int] = mapped_column(Integer, default=0)
-    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
-    lease_token: Mapped[str | None] = mapped_column(String(64))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

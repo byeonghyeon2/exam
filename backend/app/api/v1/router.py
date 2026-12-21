@@ -655,15 +655,11 @@ def patch_note(question_id: int, payload: WrongNoteUpdate, db: Db, user: Current
 
 @router.post("/questions/{question_id}/reports", status_code=201)
 def report(question_id: int, payload: ReportCreate, db: Db) -> dict[str, int]:
-    from app.services.notifications import notify_admin
-    question = get_question(db, question_id)
+    get_question(db, question_id)
     item = QuestionReport(question_id=question_id, **payload.model_dump())
     db.add(item)
     db.flush()
     db.execute(update(Question).where(Question.id == question_id).values(is_reported=True))
-    notify_admin(db, kind='question_report', title='새 문제 신고가 접수되었습니다',
-                 message=f'{question.question_uid} · 신고 유형: {payload.report_type}',
-                 dedup_key=f'question-report:{question_id}:{payload.report_type}', question_id=question_id)
     db.commit()
     return {"id": item.id}
 

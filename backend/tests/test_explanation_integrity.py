@@ -87,10 +87,7 @@ def test_bound_metadata_does_not_override_explicit_summary_conflict():
     assert binding_review_reason(q, item) is None
 
 
-def test_repeated_cached_conflict_reports_once_and_never_mutates_explanation(monkeypatch):
-    import sys
-    from unittest.mock import Mock
-
+def test_repeated_cached_conflict_reports_once_and_never_mutates_explanation():
     from fastapi import HTTPException
     from sqlalchemy import create_engine, select
     from sqlalchemy.orm import Session
@@ -105,8 +102,6 @@ def test_repeated_cached_conflict_reports_once_and_never_mutates_explanation(mon
     )
     from app.services.explanation_integrity import require_current_explanation
 
-    notify = Mock()
-    monkeypatch.setitem(sys.modules, 'app.services.notifications', NS(notify_admin=notify))
     engine = create_engine('sqlite://')
     Base.metadata.create_all(engine)
     with Session(engine) as db:

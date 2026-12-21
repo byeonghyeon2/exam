@@ -1,14 +1,9 @@
 import {api} from './client';
-import type {AdminNotificationPage,QuestionReviewSnapshot} from '../types';
+import type {QuestionReviewSnapshot} from '../types';
 import type {ActiveNotices,Certification,ClassificationReport,Domain,ExamQuestionIndex,ExamResult,Explanation,MockReadiness,Notice,NoticeWrite,Question,QuestionReport,QuestionReviewDetail,QuestionReviewPage,StudyHistory,StudyHistoryQuestionDetail,StudySession,StudySummary,Submission,SystemStatus,User,WrongNote} from '../types';
 import type {ReportType} from '../reporting';
 
 export const endpoints={
-  adminPushStatus:()=>api<{ready:boolean;public_key:string|null}>('/admin/push/status'),
-  subscribeAdminPush:(body:PushSubscriptionJSON)=>api<{id:number;active:boolean}>('/admin/push/subscriptions',{method:'POST',body:JSON.stringify(body)}),
-  unsubscribeAdminPush:(endpoint:string)=>api<{status:string}>('/admin/push/subscriptions',{method:'DELETE',body:JSON.stringify({endpoint})}),
-  adminNotifications:(page=1)=>api<AdminNotificationPage>(`/admin/notifications?page=${page}&page_size=20`),
-  readAdminNotification:(id:number)=>api<void>(`/admin/notifications/${id}/read`,{method:'POST'}),
   restoreQuestionReview:(auditId:number,fingerprint:string)=>api<{audit_id:number;snapshot:QuestionReviewSnapshot;current_fingerprint:string}>(`/admin/question-reviews/${auditId}/restore`,{method:'POST',body:JSON.stringify({expected_current_fingerprint:fingerprint,confirmation:true})}),
   login:(username:string,password:string)=>api<User>('/auth/login',{method:'POST',body:JSON.stringify({username,password})}),
   logout:()=>api<void>('/auth/logout',{method:'POST'}),me:()=>api<User>('/auth/me'),

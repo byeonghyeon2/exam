@@ -93,15 +93,21 @@ def test_offline_mysql_emits_normal_ddl():
     ("exam_web_push_subscriptions", "endpoint_hash"),
 ])
 def test_incompatible_existing_later_columns_fail(table, column):
+    # Historical migrations still describe retired tables even though their
+    # runtime ORM models have been removed. Build this fixture from history.
+    historical = sa.create_engine("sqlite://")
+    with historical.begin() as connection:
+        Base.metadata.create_all(connection)
+        upgrade(connection)
     engine = sa.create_engine("sqlite://")
     metadata = sa.MetaData()
-    for source in Base.metadata.sorted_tables:
-        source.to_metadata(metadata)
+    metadata.reflect(historical)
     metadata.tables[table].c[column].nullable = not metadata.tables[table].c[column].nullable
     with engine.begin() as connection:
         metadata.create_all(connection)
         with pytest.raises(RuntimeError, match="Incompatible existing column"):
             upgrade(connection)
+    historical.dispose()
 
 
 def test_wrong_existing_foreign_key_fails():
