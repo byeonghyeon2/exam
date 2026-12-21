@@ -69,6 +69,27 @@ def test_preflight_and_apply_and_idempotency(db):
     assert db.get(QuestionExplanation, 1).core_reason == '기존'
 
 
+def test_new_reviewed_import_has_current_answer_and_source_binding(db):
+    from app.services.explanation_integrity import binding_review_reason, source_fingerprint
+    bundle = result(db)
+    import_bundle(db, bundle, apply=True, model='external-reviewed')
+    item = db.scalar(select(QuestionExplanation).where(QuestionExplanation.question_id == 1))
+    question = db.get(Question, 1)
+    assert item.answer_version_id == question.answer_versions[0].id
+    assert item.answer_keys_json == ['A']
+    assert item.source_fingerprint == source_fingerprint(question)
+    assert binding_review_reason(question, item) is None
+
+
+@pytest.mark.parametrize('apply', [False, True])
+def test_reviewed_import_rejects_explicit_summary_conflict_without_writes(db, apply):
+    bundle = result(db)
+    bundle['results'][0]['explanation']['correct_answer_summary'] = '정답은 B입니다. 설명'
+    with pytest.raises(ValueError, match='summary'):
+        import_bundle(db, bundle, apply=apply, model='external-reviewed')
+    assert len(list(db.scalars(select(QuestionExplanation)))) == 1
+
+
 @pytest.mark.parametrize('kind', ['fingerprint', 'answers', 'choices', 'duplicate', 'omitted', 'empty', 'extra'])
 def test_invalid_file_never_writes(db, kind):
     bundle = result(db)

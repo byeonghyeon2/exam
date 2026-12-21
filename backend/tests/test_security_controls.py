@@ -282,11 +282,17 @@ def test_explanation_endpoints_enforce_answer_ownership() -> None:
         )
         db.add(question)
         db.flush()
-        db.add(QuestionExplanation(
+        from app.models.entities import QuestionAnswerVersion
+        from app.services.explanation_integrity import bind_explanation
+        db.add(QuestionAnswerVersion(question_id=question.id, answer_source='admin_final', answers_json=['A'], is_current=True))
+        db.flush()
+        stored_explanation = QuestionExplanation(
             question_id=question.id, language="ko", correct_answer_summary="summary",
             core_reason="reason", related_concepts="concepts", exam_traps="traps",
             memory_summary="memory", generation_status="complete",
-        ))
+        )
+        bind_explanation(question, stored_explanation)
+        db.add(stored_explanation)
         db.commit()
         learner_id, question_id = learner.id, question.id
 

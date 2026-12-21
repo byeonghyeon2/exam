@@ -89,6 +89,10 @@ def test_wrong_notes_are_written_once_when_study_is_completed() -> None:
         ))
         db.add(StudySessionRecord(session_id="batch-session", user_id=0, certification_id=certification_id, question_ids_json=question_ids))
         db.commit()
+        from app.services.explanation_integrity import bind_explanation
+        stored = db.scalar(select(QuestionExplanation).where(QuestionExplanation.question_id == question_ids[0]))
+        bind_explanation(questions[0], stored)
+        db.commit()
 
     def override_db() -> Iterator[Session]:
         with session_factory() as db:

@@ -8,6 +8,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.api.v1.auth import (
     current_user,
@@ -30,6 +31,7 @@ from app.models.entities import (
     MockExamQuestion,
     Question,
     QuestionAnswerVersion,
+    QuestionChoice,
     QuestionExplanation,
     QuestionReport,
     QuestionReviewAudit,
@@ -82,6 +84,18 @@ def get_question(db: Session, question_id: int) -> Question:
     question = db.scalar(select(Question).where(Question.id == question_id).options(selectinload(Question.choices), selectinload(Question.answer_versions)))
     if not question:
         raise HTTPException(404, "Question not found")
+    return question
+
+
+def get_question_for_update(db: Session, question_id: int) -> Question:
+    """Current locking reads, including children, shared by content writers."""
+    question = db.scalar(select(Question).where(Question.id == question_id).with_for_update().execution_options(populate_existing=True))
+    if question is None:
+        raise HTTPException(404, 'Question not found')
+    choices = list(db.scalars(select(QuestionChoice).where(QuestionChoice.question_id == question_id).with_for_update().execution_options(populate_existing=True)))
+    versions = list(db.scalars(select(QuestionAnswerVersion).where(QuestionAnswerVersion.question_id == question_id).with_for_update().execution_options(populate_existing=True)))
+    set_committed_value(question, 'choices', choices)
+    set_committed_value(question, 'answer_versions', versions)
     return question
 
 
@@ -299,6 +313,10 @@ def study_history(db: Db, user: CurrentUser) -> list[StudyHistoryOut]:
     ).all()
     grouped: dict[str, dict[str, Any]] = {}
     for attempt, question, certification, explanation in rows:
+        if explanation is not None:
+            from app.services.explanation_integrity import binding_review_reason
+            if binding_review_reason(question, explanation) is not None:
+                explanation = None
         group = grouped.setdefault(attempt.session_id, {
             "session_id": attempt.session_id,
             "certification_code": certification.certification_code,
@@ -366,12 +384,23 @@ def study_history_question_detail(session_id: str, question_id: int, db: Db, use
         QuestionExplanation.language == "ko",
         QuestionExplanation.generation_status == "complete",
     ))
+    explanation_error = None
+    if explanation is not None:
+        from app.services.explanation_integrity import require_current_explanation
+        try:
+            require_current_explanation(db, question, explanation)
+        except HTTPException as error:
+            if error.status_code != 409:
+                raise
+            explanation_error = error.detail
+            explanation = None
     return {
         "question": QuestionOut.model_validate(question),
         "selected_answers": attempt.selected_answers_json,
         "correct_answers": current_answers(question),
         "related_concepts": explanation.related_concepts if explanation else "",
         "explanation": explanation,
+        "explanation_error": explanation_error,
     }
 
 
@@ -626,7 +655,17 @@ def patch_note(question_id: int, payload: WrongNoteUpdate, db: Db, user: Current
 
 @router.post("/questions/{question_id}/reports", status_code=201)
 def report(question_id: int, payload: ReportCreate, db: Db) -> dict[str, int]:
-    get_question(db, question_id); item = QuestionReport(question_id=question_id, **payload.model_dump()); db.add(item); db.execute(update(Question).where(Question.id == question_id).values(is_reported=True)); db.commit(); return {"id": item.id}
+    from app.services.notifications import notify_admin
+    question = get_question(db, question_id)
+    item = QuestionReport(question_id=question_id, **payload.model_dump())
+    db.add(item)
+    db.flush()
+    db.execute(update(Question).where(Question.id == question_id).values(is_reported=True))
+    notify_admin(db, kind='question_report', title='새 문제 신고가 접수되었습니다',
+                 message=f'{question.question_uid} · 신고 유형: {payload.report_type}',
+                 dedup_key=f'question-report:{question_id}:{payload.report_type}', question_id=question_id)
+    db.commit()
+    return {"id": item.id}
 
 
 @router.get("/questions/{question_id}/explanation", response_model=ExplanationOut)
@@ -640,6 +679,8 @@ def explanation(
     require_answer_before_explanation(db, user, question_id, settings)
     item = db.scalar(select(QuestionExplanation).where(QuestionExplanation.question_id == question_id, QuestionExplanation.language == language, QuestionExplanation.generation_status == "complete"))
     if not item: raise HTTPException(404, "Explanation not generated")
+    from app.services.explanation_integrity import require_current_explanation
+    require_current_explanation(db, get_question(db, question_id), item)
     return item
 
 
@@ -647,8 +688,13 @@ def explanation(
 def generate_explanation(question_id: int, payload: ExplanationGenerate, db: Db, user: CurrentUser, settings: Annotated[Settings, Depends(get_settings)]) -> QuestionExplanation:
     require_answer_before_explanation(db, user, question_id, settings)
     existing = db.scalar(select(QuestionExplanation).where(QuestionExplanation.question_id == question_id, QuestionExplanation.language == payload.language))
-    if existing and existing.generation_status == "complete": return existing
+    if existing and existing.generation_status == "complete":
+        from app.services.explanation_integrity import require_current_explanation
+        require_current_explanation(db, get_question(db, question_id), existing)
+        return existing
     question = get_question(db, question_id); answers = current_answers(question)
+    from app.services.explanation_integrity import generation_snapshot, report_review_required
+    input_snapshot = generation_snapshot(question)
     explanation_input = {
         "question": {"ko": question.question_ko, "en": question.question_en},
         "choices": {
@@ -665,11 +711,17 @@ def generate_explanation(question_id: int, payload: ExplanationGenerate, db: Db,
             'AI explanation review required: question_id=%s verdict=%s assessed_answers=%s',
             question_id, exc.verdict, exc.assessed_answers,
         )
-        raise HTTPException(409, {'code': 'EXPLANATION_REVIEW_REQUIRED', 'message': str(exc)}) from exc
+        reason = 'generated_conflict' if exc.verdict == 'conflict' else 'generated_uncertain'
+        report_review_required(db, question, existing, reason)
     except AIUnavailableError as exc:
         raise HTTPException(503, str(exc)) from exc
     except AIOutputError as exc:
         raise HTTPException(502, str(exc)) from exc
+    # AI runs outside our database. Re-read source and official versions before
+    # binding its result; do not bless an explanation of superseded input.
+    question = get_question_for_update(db, question_id)
+    if generation_snapshot(question) != input_snapshot:
+        report_review_required(db, question, existing, 'generation_source_changed')
     item = existing or QuestionExplanation(question_id=question_id, language=payload.language)
     item.correct_answer_summary = data["correct_answer_summary"]
     item.core_reason = data["core_reason"]
@@ -681,6 +733,8 @@ def generate_explanation(question_id: int, payload: ExplanationGenerate, db: Db,
     item.model_name = settings.openai_explanation_model or settings.openai_model
     item.prompt_version = 'answer-guard-v2'
     item.generation_status = "complete"
+    from app.services.explanation_integrity import bind_explanation
+    bind_explanation(question, item)
     db.add(item); db.commit(); return item
 
 
@@ -888,12 +942,17 @@ def admin_question_review_detail(
     if row is None:
         raise HTTPException(404, "Question review not found")
     audit, question, domain = row
+    from app.services.question_review_history import review_snapshot
+    from app.services.question_review_restore import snapshot_fingerprint, snapshot_matches_history
+    live_snapshot = review_snapshot(db, question)
     return {
         "audit_id": audit.id,
         "audit_batch": audit.audit_batch,
         "created_at": audit.created_at,
         "before_snapshot": audit.before_snapshot_json,
         "after_snapshot": audit.after_snapshot_json,
+        "current_fingerprint": snapshot_fingerprint(live_snapshot),
+        "can_restore": audit.before_snapshot_json is not None and snapshot_matches_history(live_snapshot, audit.after_snapshot_json),
         "question": QuestionOut.model_validate(get_question(db, question.id)),
         "domain_code": domain.domain_code,
         "domain_name": domain.name_ko or domain.name_en,
@@ -911,7 +970,7 @@ def admin_question(question_id: int, db: Db) -> Question: return get_question(db
 
 @admin.patch("/questions/{question_id}")
 def patch_question(question_id: int, payload: QuestionPatch, db: Db) -> dict[str, str]:
-    item = get_question(db, question_id); changed_content = any(value is not None for key, value in payload.model_dump().items() if key in {"question_en", "question_ko", "domain_id", "required_answer_count"})
+    item = get_question_for_update(db, question_id); changed_content = any(value is not None for key, value in payload.model_dump().items() if key in {"question_en", "question_ko", "domain_id", "required_answer_count"})
     for key, value in payload.model_dump(exclude_none=True).items(): setattr(item, key, value)
     if changed_content:
         item.verification_status = "needs_review"
@@ -921,7 +980,7 @@ def patch_question(question_id: int, payload: QuestionPatch, db: Db) -> dict[str
 
 @admin.post("/questions/{question_id}/verify")
 def verify(question_id: int, payload: VerifyRequest, db: Db) -> dict[str, str]:
-    question = get_question(db, question_id); keys = {c.choice_key for c in question.choices}
+    question = get_question_for_update(db, question_id); keys = {c.choice_key for c in question.choices}
     if len(set(payload.answers)) != question.required_answer_count or not set(payload.answers) <= keys: raise HTTPException(422, "Invalid answer keys/count")
     for version in question.answer_versions: version.is_current = False
     db.add(QuestionAnswerVersion(question_id=question.id, answer_source="admin_final", answers_json=payload.answers, reason=payload.reason, is_current=True)); question.verification_status = "verified"; db.commit(); return {"status": "verified"}
@@ -929,7 +988,7 @@ def verify(question_id: int, payload: VerifyRequest, db: Db) -> dict[str, str]:
 
 @admin.post("/questions/{question_id}/regenerate-explanation")
 def regenerate(question_id: int, db: Db) -> dict[str, str]:
-    get_question(db, question_id); db.execute(update(QuestionExplanation).where(QuestionExplanation.question_id == question_id).values(generation_status="stale")); db.commit(); return {"status": "stale"}
+    get_question_for_update(db, question_id); db.execute(update(QuestionExplanation).where(QuestionExplanation.question_id == question_id).values(generation_status="stale")); db.commit(); return {"status": "stale"}
 
 
 @admin.get("/settings")

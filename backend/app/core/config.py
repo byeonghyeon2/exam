@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     admin_recovery_rate_limit_requests: int = Field(3, ge=1, le=20)
     admin_recovery_rate_limit_window_seconds: int = Field(900, ge=60, le=86400)
     maintenance_poll_seconds: int = Field(5, ge=1, le=60)
+    web_push_poll_seconds: int = Field(15, ge=5, le=300)
     openai_api_key: str = ""
     openai_model: str = ""
     openai_verification_model: str = ""
@@ -56,6 +57,9 @@ class Settings(BaseSettings):
     openai_timeout_seconds: float = Field(60, gt=0)
     log_level: str = "INFO"
     timezone: str = "Asia/Seoul"
+    web_push_vapid_private_key_file: str = ""
+    web_push_vapid_public_key: str = ""
+    web_push_vapid_subject: str = ""
 
     @model_validator(mode="after")
     def assemble_database_url(self) -> "Settings":

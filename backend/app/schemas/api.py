@@ -312,6 +312,7 @@ class StudyHistoryQuestionDetailOut(BaseModel):
     correct_answers: list[str]
     related_concepts: str
     explanation: ExplanationOut | None = None
+    explanation_error: dict[str, str] | None = None
 
 
 class ExplanationGenerate(BaseModel):

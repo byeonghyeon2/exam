@@ -11,8 +11,15 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column('exam_question_review_audits', sa.Column('before_snapshot_json', sa.JSON(), nullable=True))
-    op.add_column('exam_question_review_audits', sa.Column('after_snapshot_json', sa.JSON(), nullable=True))
+    # 0001 builds current metadata on fresh installs; never blindly duplicate it.
+    inspector = None if op.get_context().as_sql else sa.inspect(op.get_bind())
+    existing = {c['name']: c for c in inspector.get_columns('exam_question_review_audits')} if inspector else {}
+    for name in ('before_snapshot_json', 'after_snapshot_json'):
+        if name in existing:
+            if not isinstance(existing[name]['type'], sa.JSON) or not existing[name]['nullable']:
+                raise RuntimeError(f'Incompatible existing column exam_question_review_audits.{name}')
+        else:
+            op.add_column('exam_question_review_audits', sa.Column(name, sa.JSON(), nullable=True))
 
 
 def downgrade() -> None:

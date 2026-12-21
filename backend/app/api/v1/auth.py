@@ -113,6 +113,13 @@ def require_admin(
     return user
 
 
+def require_authenticated_admin(user: Annotated[User | None, Depends(current_user)]) -> User:
+    """Fail closed for incident/restore data even in a local auth-disabled app."""
+    if user is None or user.role != 'admin' or not user.is_active:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, '관리자 로그인이 필요합니다.')
+    return user
+
+
 def maintenance_current_user(
     user: Annotated[User | None, Depends(current_user)], db: Db, settings: AppSettings
 ) -> User | None:

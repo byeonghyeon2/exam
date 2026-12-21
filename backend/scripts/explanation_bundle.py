@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.entities import Question, QuestionExplanation
 from app.repositories.exams import ExamRepository
+from app.services.explanation_integrity import bind_explanation, strict_summary_keys
 
 
 class StrictModel(BaseModel):
@@ -159,17 +160,23 @@ def import_bundle(db: Session, raw: dict, *, apply: bool = False, model: str = '
         content = row.explanation.model_dump()
         if set(content['choice_analysis_json']) != {c['key'] for c in data['choices']}:
             raise ValueError(f'Choice keys mismatch: {identity.question_uid}')
+        summary_keys = strict_summary_keys(content['correct_answer_summary'])
+        if summary_keys is not None and summary_keys != data['verified_answers']:
+            raise ValueError(f'Answer summary conflicts with reviewed answers: {identity.question_uid}')
         existing = db.scalar(select(QuestionExplanation).where(QuestionExplanation.question_id == question.id, QuestionExplanation.language == 'ko'))
         if existing is not None:
             if existing.generation_status == 'complete' and all(getattr(existing, k) == v for k, v in content.items()):
                 already += 1
                 continue
             raise ValueError(f'Existing explanation will not be overwritten: {identity.question_uid}')
-        pending.append((question.id, content))
+        item = QuestionExplanation(question_id=question.id, language='ko',
+            generation_status='complete', model_name=model, prompt_version='bundle-v1', **content)
+        bind_explanation(question, item)
+        pending.append(item)
     # Validate the entire file before staging any DB writes.
     if apply:
-        for question_id, content in pending:
-            db.add(QuestionExplanation(question_id=question_id, language='ko', generation_status='complete', model_name=model, prompt_version='bundle-v1', **content))
+        for item in pending:
+            db.add(item)
         db.flush()
     return {'total': len(results), 'pending': len(pending), 'already_applied': already, 'review_required': review, 'skipped_existing': skipped}
 

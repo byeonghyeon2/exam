@@ -68,6 +68,23 @@ function mockAdminData() {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('Admin mobile layout', () => {
+  it('requires explicit confirmation for content-only restoration',async()=>{
+    mockAdminData();
+    const base=await endpoints.questionReviewDetail('DEA-C01',150);
+    vi.mocked(endpoints.questionReviewDetail).mockResolvedValue({...base,audit_id:8,can_restore:true,current_fingerprint:'current'});
+    const restore=vi.spyOn(endpoints,'restoreQuestionReview').mockRejectedValue(new Error('새로운 변경으로 복원 차단'));
+    const confirm=vi.spyOn(window,'confirm').mockReturnValue(false);
+    renderAdmin(AdminQuestions);
+    await userEvent.click(await screen.findByRole('button',{name:/AWS-DEA-C01-000150/}));
+    const button=await screen.findByRole('button',{name:'교정 전 내용으로 복원'});
+    await userEvent.click(button);
+    expect(restore).not.toHaveBeenCalled();
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('성적과 학습 기록은 변경하지 않습니다'));
+    confirm.mockReturnValue(true);
+    await userEvent.click(button);
+    await waitFor(()=>expect(restore).toHaveBeenCalledWith(8,'current'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('새로운 변경으로 복원 차단');
+  });
   it('shows historical before and after records rather than the live question', async()=>{
     mockAdminData();
     const base=await endpoints.questionReviewDetail('DEA-C01',150);

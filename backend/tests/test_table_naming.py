@@ -28,4 +28,12 @@ def test_migrations_cover_every_application_table() -> None:
     review_migration = Path(__file__).parents[1] / "alembic/versions/0013_question_review_audits.py"
     assert '"exam_question_review_audits"' in review_migration.read_text(encoding="utf-8")
     migrated_tables.add("exam_question_review_audits")
+    for filename, tables in (
+        ('0015_explanation_integrity_notifications.py', ['exam_admin_notifications']),
+        ('0016_web_push.py', ['exam_web_push_subscriptions', 'exam_web_push_deliveries']),
+    ):
+        contents = (Path(__file__).parents[1] / 'alembic/versions' / filename).read_text(encoding='utf-8')
+        for table in tables:
+            assert table in contents
+            migrated_tables.add(table)
     assert migrated_tables == set(Base.metadata.tables)

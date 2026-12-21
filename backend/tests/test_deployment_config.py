@@ -101,5 +101,8 @@ def test_request_context_returns_a_sanitized_500_response() -> None:
         response = client.get("/boom", headers={"x-request-id": "known-request"})
 
     assert response.status_code == 500
-    assert response.json() == {"detail": "Internal server error", "request_id": "known-request"}
-    assert response.headers["x-request-id"] == "known-request"
+    from uuid import UUID
+    server_request_id = response.headers['x-request-id']
+    assert str(UUID(server_request_id)) == server_request_id
+    assert server_request_id != 'known-request'
+    assert response.json() == {"detail": "Internal server error", "request_id": server_request_id}
