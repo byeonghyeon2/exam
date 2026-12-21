@@ -15,9 +15,9 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.models.entities import Question, QuestionAnswerVersion, QuestionChoice, QuestionExplanation
+from app.services.explanation_binding_review import binding_snapshot as review_snapshot
+from app.services.explanation_binding_review import snapshot_fingerprint
 from app.services.explanation_integrity import bind_explanation, binding_review_reason
-from app.services.question_review_history import review_snapshot
-from app.services.question_review_restore import snapshot_fingerprint
 from scripts.explanation_bundle import read_json
 
 BINDING_FIELDS = ('answer_version_id', 'answer_keys_json', 'source_fingerprint')

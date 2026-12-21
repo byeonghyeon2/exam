@@ -11,7 +11,6 @@ from fastapi.responses import JSONResponse
 
 from app.api.v1.auth import admin_users, protected, public
 from app.api.v1.notices import admin_notices, public_notices
-from app.api.v1.question_reviews import admin_question_reviews
 from app.api.v1.router import router
 from app.core.config import Settings, get_settings
 from app.core.http_security import (
@@ -40,7 +39,7 @@ def secure_api_response(request: Request, response: Response) -> Response:
 
 
 async def request_context(request: Request, call_next):
-    request_id = str(uuid4()); started = time.perf_counter()
+    request_id = request.headers.get("x-request-id", str(uuid4())); started = time.perf_counter()
     try: response = await call_next(request)
     except Exception:
         logger.exception("Unhandled request error", extra={"request_id": request_id})
@@ -145,7 +144,6 @@ def create_app(
     application.include_router(protected, prefix="/api/v1")
     application.include_router(admin_users, prefix="/api/v1")
     application.include_router(admin_notices, prefix="/api/v1")
-    application.include_router(admin_question_reviews, prefix="/api/v1")
     application.include_router(router, prefix="/api/v1")
     return application
 

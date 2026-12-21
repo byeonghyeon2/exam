@@ -50,11 +50,6 @@ def test_preflight_apply_backup_history_and_replay(case, tmp_path):
     db.commit()
     assert apply_corrections(db, payload) == {'pending': 0, 'already_applied': 2, 'backup': None}
     assert len(list(db.scalars(select(QuestionReviewAudit)))) == 2
-    audit = db.scalar(select(QuestionReviewAudit).where(QuestionReviewAudit.question_id == 448))
-    assert audit.before_snapshot_json['final_answers'] == ['A']
-    assert audit.after_snapshot_json['final_answers'] == ['B']
-    assert audit.before_snapshot_json['explanation']['core_reason'] == 'old explanation'
-    assert audit.after_snapshot_json['explanation']['core_reason'] == '이유'
     for qid, expected in [(448, ['B']), (682, ['D'])]:
         db.expire_all()
         q = db.get(Question, qid)

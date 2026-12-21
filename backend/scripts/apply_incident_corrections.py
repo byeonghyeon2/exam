@@ -20,7 +20,6 @@ from app.models.entities import (
     QuestionReport,
     QuestionReviewAudit,
 )
-from app.services.question_review_history import review_snapshot
 from scripts.apply_report_corrections import (
     EXPLANATION_FIELDS,
     QUESTION_FIELDS,
@@ -251,7 +250,6 @@ def _apply_incident(
             json.dump({"captured_at": str(now), "items": [item[-1] for item in staged]},
                       handle, ensure_ascii=False, indent=2, default=str)
         for question, question_patch, report, old_version, explanation, audit, _backup in staged:
-            before_snapshot = review_snapshot(db, question)
             for key, value in question_patch.items():
                 setattr(question, key, value)
             if old_version is not None:
@@ -269,9 +267,7 @@ def _apply_incident(
                 report.status = "resolved"
                 report.resolution_note = audit["correction_summary"]
                 report.resolved_at = now
-            db.flush()
-            db.add(QuestionReviewAudit(**audit, before_snapshot_json=before_snapshot,
-                                       after_snapshot_json=review_snapshot(db, question)))
+            db.add(QuestionReviewAudit(**audit))
         db.flush()
     return {"pending": len(staged), "already_applied": replayed, "backup": str(backup_path) if backup_path else None}
 

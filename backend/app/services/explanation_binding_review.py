@@ -1,5 +1,7 @@
-"""Content-only, detached snapshots for immutable administrator review records."""
+"""Exact content snapshots used only to validate reviewed explanation bindings."""
 
+import hashlib
+import json
 from copy import deepcopy
 from typing import Any
 
@@ -9,8 +11,8 @@ from sqlalchemy.orm import Session
 from app.models.entities import Question, QuestionAnswerVersion, QuestionChoice, QuestionExplanation
 
 
-def review_snapshot(db: Session, question: Question, *, lock: bool = False) -> dict[str, Any]:
-    """Capture current content; never substitute live content for missing history."""
+def binding_snapshot(db: Session, question: Question, *, lock: bool = False) -> dict[str, Any]:
+    """Keep the reviewed manifest format stable without a content-history feature."""
     def fresh(statement):
         return statement.with_for_update().execution_options(populate_existing=True) if lock else statement
 
@@ -45,3 +47,7 @@ def review_snapshot(db: Session, question: Question, *, lock: bool = False) -> d
         'answer_version_id', 'answer_keys_json', 'source_fingerprint',
     )} if explanation else None
     return deepcopy(result)
+
+
+def snapshot_fingerprint(snapshot: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(snapshot, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()

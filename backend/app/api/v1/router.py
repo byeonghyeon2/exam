@@ -888,15 +888,12 @@ def admin_question_reviews(
         .join(Domain, Domain.id == Question.domain_id)
         .join(Certification, Certification.id == Question.certification_id)
         .where(*conditions)
-        .order_by(Domain.sort_order, Question.id, QuestionReviewAudit.created_at.desc(), QuestionReviewAudit.id.desc())
+        .order_by(Domain.sort_order, Question.id)
     )
     total = db.scalar(select(func.count()).select_from(statement.subquery())) or 0
     rows = list(db.execute(statement.offset((page - 1) * page_size).limit(page_size)))
     return {
         "items": [{
-            "audit_id": audit.id,
-            "audit_batch": audit.audit_batch,
-            "created_at": audit.created_at,
             "question_id": question.id,
             "question_uid": question.question_uid,
             "domain_code": domain.domain_code,
@@ -918,8 +915,7 @@ def admin_question_reviews(
 
 @admin.get("/question-reviews/{question_id}")
 def admin_question_review_detail(
-    question_id: int, db: Db, certification_code: str = Query(..., min_length=1, max_length=64),
-    audit_id: Annotated[int | None, Query(ge=1)] = None,
+    question_id: int, db: Db, certification_code: str = Query(..., min_length=1, max_length=64)
 ) -> dict[str, Any]:
     """Return a full audited question and its correction record for administrator review."""
     row = db.execute(
@@ -930,7 +926,6 @@ def admin_question_review_detail(
         .where(
             QuestionReviewAudit.question_id == question_id,
             Certification.certification_code == certification_code,
-            *([QuestionReviewAudit.id == audit_id] if audit_id is not None else []),
         )
         .order_by(QuestionReviewAudit.created_at.desc(), QuestionReviewAudit.id.desc())
         .limit(1)
@@ -938,17 +933,7 @@ def admin_question_review_detail(
     if row is None:
         raise HTTPException(404, "Question review not found")
     audit, question, domain = row
-    from app.services.question_review_history import review_snapshot
-    from app.services.question_review_restore import snapshot_fingerprint, snapshot_matches_history
-    live_snapshot = review_snapshot(db, question)
     return {
-        "audit_id": audit.id,
-        "audit_batch": audit.audit_batch,
-        "created_at": audit.created_at,
-        "before_snapshot": audit.before_snapshot_json,
-        "after_snapshot": audit.after_snapshot_json,
-        "current_fingerprint": snapshot_fingerprint(live_snapshot),
-        "can_restore": audit.before_snapshot_json is not None and snapshot_matches_history(live_snapshot, audit.after_snapshot_json),
         "question": QuestionOut.model_validate(get_question(db, question.id)),
         "domain_code": domain.domain_code,
         "domain_name": domain.name_ko or domain.name_en,

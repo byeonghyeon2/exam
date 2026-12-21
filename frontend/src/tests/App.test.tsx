@@ -23,8 +23,6 @@ describe('App',()=>{
     expect(screen.getAllByRole('img',{name:'합격비서 아이콘'})[0]).toHaveAttribute('src','/icons/hapgyeokbiseo-main-192.png');
     expect(screen.getAllByRole('button',{name:'다크 모드'})).toHaveLength(2);
     expect(screen.getAllByRole('button',{name:'로그아웃'})).toHaveLength(2);
-    expect(screen.queryByRole('button',{name:/관리자 알림/})).not.toBeInTheDocument();
-    expect(vi.mocked(fetch).mock.calls.some(([url])=>String(url).includes('/admin/notifications'))).toBe(false);
     expect(screen.getByRole('heading',{name:/합격까지/})).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('불러오는 중');
     const adminContextMenu=new MouseEvent('contextmenu',{bubbles:true,cancelable:true});

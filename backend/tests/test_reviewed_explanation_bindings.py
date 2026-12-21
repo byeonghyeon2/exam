@@ -1,16 +1,38 @@
 from copy import deepcopy
 
 import pytest
-from sqlalchemy import select
-from test_question_review_snapshots import case as snapshot_case
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
 
-from app.models.entities import QuestionExplanation, QuestionReviewAudit
-from app.services.question_review_history import review_snapshot
-from app.services.question_review_restore import snapshot_fingerprint
+from app.db.base import Base
+from app.models.entities import (
+    Certification,
+    Domain,
+    Question,
+    QuestionAnswerVersion,
+    QuestionChoice,
+    QuestionExplanation,
+    QuestionReviewAudit,
+)
+from app.services.explanation_binding_review import binding_snapshot as review_snapshot
+from app.services.explanation_binding_review import snapshot_fingerprint
 from scripts.apply_reviewed_explanation_bindings import apply_reviewed_bindings, unbound_snapshot
 from scripts.explanation_bundle import read_json
 
-case = snapshot_case
+
+@pytest.fixture
+def case():
+    engine = create_engine('sqlite://')
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.add(Certification(id=1, certification_code='TEST', name_en='Test', default_question_count=1, default_duration_minutes=1, passing_score=70))
+        db.add(Domain(id=1, certification_id=1, domain_code='D1', name_en='Test', exam_weight=100))
+        q = Question(id=1, certification_id=1, domain_id=1, question_uid='TEST-1', content_hash='one', question_en='Question', question_ko='문제', question_type='multiple_choice', choices=[QuestionChoice(choice_key='A', text_en='Answer', text_ko='보기', sort_order=1)], answer_versions=[QuestionAnswerVersion(answer_source='admin_final', answers_json=['A'], is_current=True)])
+        db.add(q)
+        db.add(QuestionExplanation(question_id=1, language='ko', correct_answer_summary='정답', core_reason='이유'))
+        db.commit()
+        yield db, q
+    engine.dispose()
 
 
 def prepared(case):

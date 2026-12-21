@@ -21,7 +21,6 @@ from app.models.entities import (
     QuestionReport,
     QuestionReviewAudit,
 )
-from app.services.question_review_history import review_snapshot
 
 AUDIT_BATCH = "report-corrections-20261219"
 TARGETS = {1: (149, ["B"]), 2: (191, ["A"]), 3: (232, ["A", "D"]), 4: (192, ["A"])}
@@ -225,8 +224,6 @@ def apply_report_corrections(
                 json.dump({"captured_at": str(now), "items": [item.backup for item in pending]},
                           handle, ensure_ascii=False, indent=2, default=str)
         for item in pending:
-            question = db.get(Question, item.report.question_id)
-            before_snapshot = review_snapshot(db, question)
             if item.current.answers_json != item.answers:
                 item.current.is_current = False
                 db.add(QuestionAnswerVersion(
@@ -238,9 +235,7 @@ def apply_report_corrections(
             item.report.status = "resolved"
             item.report.resolution_note = item.note
             item.report.resolved_at = now
-            db.flush()
-            db.add(QuestionReviewAudit(**item.audit, before_snapshot_json=before_snapshot,
-                                       after_snapshot_json=review_snapshot(db, question)))
+            db.add(QuestionReviewAudit(**item.audit))
         db.flush()
     return {
         "pending": len(pending), "already_applied": len(TARGETS) - len(pending),

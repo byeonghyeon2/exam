@@ -27,8 +27,6 @@ describe('합격비서 installable PWA', () => {
     expect(main).toContain("serviceWorker.register('/service-worker.js')");
     expect(worker).toContain("url.pathname.startsWith('/api/')");
     expect(worker).toContain("request.mode === 'navigate'");
-    expect(worker).not.toContain("addEventListener('push'");
-    expect(worker).not.toContain("addEventListener('notificationclick'");
   });
 
   it('ships correctly sized icons generated from the supplied artwork', () => {

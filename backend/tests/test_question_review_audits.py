@@ -102,9 +102,6 @@ def test_admin_question_reviews_are_groupable_by_certification_and_concise() -> 
 
         assert admin_question_reviews(db, "DEA-C01") == {
             "items": [{
-                "audit_id": db.scalar(select(QuestionReviewAudit.id)),
-                "audit_batch": "dea-c01-audit-2026-11-09",
-                "created_at": db.scalar(select(QuestionReviewAudit.created_at)),
                 "question_id": question.id,
                 "question_uid": "AWS-DEA-C01-000437",
                 "domain_code": "DEA-D1",
